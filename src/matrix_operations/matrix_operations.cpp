@@ -4,166 +4,36 @@
 
 #include <iostream>
 #include <cmath>
+#include <algorithm>
+#include <new>
 
 // временно
 #include "../main_control(1)/progress.h"
-/*
-int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
-{
-    int code = OK;
-    result = nullptr;
-
-    // Проверка входных данных
-    if (A == nullptr || B == nullptr)
-    {
-        code = INVALID_ARGUMENT;
-    }
-    else if (A->rows != B->rows || A->cols != B->cols)
-    {
-        code = INVALID_SIZE;
-    }
-    else
-    {
-        // Создание результирующей матрицы
-        code = createMatrix(A->rows, A->cols, result);
-
-        if (code == OK)
-        {
-            Colhead* colA = A->first_col;
-            Colhead* colB = B->first_col;
-
-            while ((colA != nullptr || colB != nullptr) && code == OK)
-            {
-                int currentCol;
-                Node* nodeA = nullptr;
-                Node* nodeB = nullptr;
-
-                // Выбираем текущий столбец
-                if (colB == nullptr ||
-                    (colA != nullptr && colA->col < colB->col))
-                {
-                    // Столбец есть только в A
-                    currentCol = colA->col;
-                    nodeA = colA->first_el;
-
-                    colA = colA->next;
-                }
-                else if (colA == nullptr ||
-                         (colB != nullptr && colB->col < colA->col))
-                {
-                    // Столбец есть только в B
-                    currentCol = colB->col;
-                    nodeB = colB->first_el;
-
-                    colB = colB->next;
-                }
-                else
-                {
-                    // Столбец есть и в A, и в B
-                    currentCol = colA->col;
-
-                    nodeA = colA->first_el;
-                    nodeB = colB->first_el;
-
-                    colA = colA->next;
-                    colB = colB->next;
-                }
-
-                // Обрабатываем элементы выбранного столбца
-                while ((nodeA != nullptr || nodeB != nullptr) &&
-                       code == OK)
-                {
-                    int currentRow;
-                    double sum;
-
-                    if (nodeA == nullptr)
-                    {
-                        // Элемент есть только в B
-                        currentRow = nodeB->row;
-                        sum = nodeB->value;
-
-                        nodeB = nodeB->next;
-                    }
-                    else if (nodeB == nullptr)
-                    {
-                        // Элемент есть только в A
-                        currentRow = nodeA->row;
-                        sum = nodeA->value;
-
-                        nodeA = nodeA->next;
-                    }
-                    else if (nodeA->row < nodeB->row)
-                    {
-                        // Элемент есть только в A
-                        currentRow = nodeA->row;
-                        sum = nodeA->value;
-
-                        nodeA = nodeA->next;
-                    }
-                    else if (nodeB->row < nodeA->row)
-                    {
-                        // Элемент есть только в B
-                        currentRow = nodeB->row;
-                        sum = nodeB->value;
-
-                        nodeB = nodeB->next;
-                    }
-                    else
-                    {
-                        // Элемент есть и в A, и в B
-                        currentRow = nodeA->row;
-                        sum = nodeA->value + nodeB->value;
-
-                        nodeA = nodeA->next;
-                        nodeB = nodeB->next;
-                    }
-
-                    // Нулевые элементы в разреженной матрице не храним
-                    if (sum != 0.0)
-                    {
-                        code = insertElement(
-                            result,
-                            currentRow,
-                            currentCol,
-                            sum
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    // Если произошла ошибка — удаляем частично созданную матрицу
-    if (code != OK)
-    {
-        deleteMatrix(result);
-        result = nullptr;
-    }
-
-    return code;
-}
-*/
 
 int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 {
     int code = OK;
-    result = nullptr;
+    Matrix* temp = nullptr;
 
     // Проверка входных данных
     if (A == nullptr || B == nullptr)
     {
-        code = INVALID_ARGUMENT;
+        code = INVALID_MATRIX;
     }
     else if (A->rows != B->rows || A->cols != B->cols)
     {
-        code = INVALID_SIZE;
+        code = SIZE_MISMATCH;
+    }
+    else if (result != nullptr)
+    {
+        code = INVALID_ARGUMENT;
     }
     else
     {
         std::cout << "[Сложение] Начало..." << std::endl;
 
         // Создание результирующей матрицы
-        code = createMatrix(A->rows, A->cols, result);
+        code = createMatrix(A->rows, A->cols, temp);
 
         if (code == OK)
         {
@@ -298,10 +168,14 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     }
 
                     // Нулевые элементы в разреженной матрице не храним
-                    if (sum != 0.0)
+                    if (!std::isfinite(sum))
+                    {
+                        code = NUMERIC_ERROR;
+                    }
+                    else if (sum != 0.0)
                     {
                         code = insertElement(
-                            result,
+                            temp,
                             currentRow,
                             currentCol,
                             sum
@@ -334,8 +208,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     // Если произошла ошибка — удаляем частично созданную матрицу
     if (code != OK)
     {
-        deleteMatrix(result);
-        result = nullptr;
+        deleteMatrix(temp);
 
         std::cout << "[Сложение] Ошибка. Код: "
                   << code
@@ -343,6 +216,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     }
     else
     {
+        result = temp;
         std::cout << "[Сложение] Завершено."
                   << std::endl;
     }
@@ -355,11 +229,15 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 {
     if (A == nullptr || B == nullptr)
     {
-        return INVALID_ARGUMENT;
+        return INVALID_MATRIX;
     }
     if (A->rows != B->rows || A->cols != B->cols)
     {
-        return INVALID_SIZE;
+        return SIZE_MISMATCH;
+    }
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
     }
     Matrix* temp = nullptr;
     int code = createMatrix(A->rows, A->cols, temp);
@@ -407,7 +285,7 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
             if (nodeA == nullptr)
             {
                 currentRow = nodeB->row;
-                difference = nodeB->value;
+                difference = -nodeB->value;
                 nodeB = nodeB->next;
             }
             else if (nodeB == nullptr)
@@ -418,15 +296,15 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
             }
             else if (nodeA->row < nodeB->row)
             {
-                currentRow = nodeB->row;
-                difference = nodeB->value;
-                nodeB = nodeB->next;
-            }
-            else if (nodeB->row < nodeA->row)
-            {
                 currentRow = nodeA->row;
                 difference = nodeA->value;
                 nodeA = nodeA->next;
+            }
+            else if (nodeB->row < nodeA->row)
+            {
+                currentRow = nodeB->row;
+                difference = -nodeB->value;
+                nodeB = nodeB->next;
             }
             else
             {
@@ -437,7 +315,11 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                 nodeB = nodeB->next;
             }
 
-            if (difference != 0.0)
+            if (!std::isfinite(difference))
+            {
+                code = NUMERIC_ERROR;
+            }
+            else if (difference != 0.0)
             {
              
                 code = insertElement(temp, currentRow, currentCol, difference);
@@ -450,8 +332,7 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     }
     if (code != OK)
     {
-        deleteMatrix(result);
-        result = nullptr;
+        deleteMatrix(temp);
         return code;
     }
     result = temp;
@@ -463,14 +344,24 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 {
     if (A == nullptr || B == nullptr)
     {
-        return INVALID_ARGUMENT;
+        return INVALID_MATRIX;
     }
-    if (A->cols != B->rows)
+    if (A->rows < 1 || A->rows > 100000 || A->cols < 1 || A->cols > 100000 ||
+        B->rows < 1 || B->rows > 100000 || B->cols < 1 || B->cols > 100000)
     {
         return INVALID_SIZE;
     }
+    if (A->cols != B->rows)
+    {
+        return SIZE_MISMATCH;
+    }
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
 
-    int code = createMatrix(A->rows, B->cols, result);
+    Matrix* temp = nullptr;
+    int code = createMatrix(A->rows, B->cols, temp);
     if (code != OK)
     {
         return code;
@@ -485,8 +376,7 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     {
         delete[] sums;
         delete[] columnIndex;
-        deleteMatrix(result);
-        result = nullptr;
+        deleteMatrix(temp);
         return MEMORY_ERROR;
     }
 
@@ -501,9 +391,16 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     // проходимся по столбцам матрицы A и добавляем ссылки первые эл-ты в список временный
     Colhead* columnA = A->first_col;
 
-    while (columnA != nullptr)
+    while (columnA != nullptr && code == OK)
     {
-        columnIndex[columnA->col] = columnA;
+        if (columnA->col < 0 || columnA->col >= A->cols)
+        {
+            code = INVALID_ARGUMENT;
+        }
+        else
+        {
+            columnIndex[columnA->col] = columnA;
+        }
         columnA = columnA->next;
     }
 
@@ -514,6 +411,10 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 
     while (columnB != nullptr && code == OK)
     {
+        if (columnB->col < 0 || columnB->col >= B->cols)
+        {
+            code = INVALID_ARGUMENT;
+        }
         // обнуляем суммы перед обходом нового столбца
         for (int i = 0; i < A->rows; i++)
         {
@@ -525,37 +426,52 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         Node* nodeB = columnB->first_el;
 
         // горизонатальный цикл (охватывает все столбцы)
-        while (nodeB != nullptr)
+        while (nodeB != nullptr && code == OK)
         {
             int k = nodeB->row;  // номер строки
             double v = nodeB->value; // значение элемента
 
-            Colhead* currentColumnA = columnIndex[k]; // сразу получаем ссылку на нужный столбец BTW это оч круто да?
+            Colhead* currentColumnA = nullptr;
+            if (k < 0 || k >= A->cols)
+            {
+                code = INVALID_ARGUMENT;
+            }
+            else
+            {
+                currentColumnA = columnIndex[k]; // сразу получаем ссылку на нужный столбец
+            }
 
             if (currentColumnA != nullptr)
             {
                 Node* nodeA = currentColumnA->first_el;
 
-                while (nodeA != nullptr)
+                while (nodeA != nullptr && code == OK)
                 {
                     int i = nodeA->row;
 
-                    double term = nodeA->value * v;
-
-                    // проверка получившегося произведения на корректность
-                    if (!std::isfinite(term))
+                    if (i < 0 || i >= A->rows)
                     {
-                        std::cout << "Ошибка в формировании результата.\n";
-                        // хз какой щас код ошибки ставить, у нас с ними не так что-то
+                        code = INVALID_ARGUMENT;
                     }
-
-                    sums[i] += term;
-
-                    // проверка получившейся суммы на корректность
-                    if (!std::isfinite(sums[i]))
+                    else
                     {
-                        std::cout << "Ошибка в формировании результата.\n";
-                        // хз какой щас код ошибки ставить, у нас с ними не так что-то
+                        double term = nodeA->value * v;
+
+                        // проверка получившегося произведения на корректность
+                        if (!std::isfinite(term))
+                        {
+                            code = NUMERIC_ERROR;
+                        }
+                        else
+                        {
+                            sums[i] += term;
+
+                            // проверка получившейся суммы на корректность
+                            if (!std::isfinite(sums[i]))
+                            {
+                                code = NUMERIC_ERROR;
+                            }
+                        }
                     }
 
                     nodeA = nodeA->next;
@@ -570,7 +486,7 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         {
             if (sums[i] != 0)
             {
-                code = insertElement(result, i, columnB->col, sums[i]);
+                code = insertElement(temp, i, columnB->col, sums[i]);
 
             }
         }
@@ -584,11 +500,10 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 
     if (code != OK)
     {
-        deleteMatrix(result);
-        result = nullptr;
+        deleteMatrix(temp);
         return code;
     }
-    
+    result = temp;
     return OK;
 }
 

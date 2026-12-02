@@ -23,19 +23,26 @@ int MatrixController::buildMatrix(
 )
 {
     int code = OK; // по умолчанию у нас все шикарно ваще
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     Matrix* matrix = nullptr;
 
     // Максимально возможное количество элементов
     long long total = static_cast<long long>(rows) * cols/10;
-    if (count < 0 || count > total)
+    if (expected != count || count < 0 || count > total)
     {
         code = INVALID_SIZE; // оставить эту или добавить новую?
     }
     // границы матрицы
-    else if (rows < 0 || rows > 100000 || cols < 0 || cols > 100000)
+    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
     {
         code = INVALID_SIZE;
+    }
+    else if (count > 0 && entries == nullptr)
+    {
+        code = INVALID_ARGUMENT;
     }
     else
     {
@@ -51,8 +58,8 @@ int MatrixController::buildMatrix(
             long long i = 0;
             while (i<count && code == OK) // вставляем только пока все без ошибок
             {
-                if (entries[i].col < 0 || entries[i].col > matrix->cols ||
-                    entries[i].row < 0 || entries[i].row > matrix->rows)
+                if (entries[i].col < 0 || entries[i].col >= matrix->cols ||
+                    entries[i].row < 0 || entries[i].row >= matrix->rows)
                 {
                     code = INVALID_SIZE; // наверное стоит другой написать, новый на индексы
                 }
@@ -97,7 +104,10 @@ int MatrixController::generateMatrix(
 )
 {
     int code = OK;
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     Matrix* matrix = nullptr;
 
     // чтобы переполнения int не было перевод rows в long long перед работой
@@ -107,7 +117,7 @@ int MatrixController::generateMatrix(
         return INVALID_SIZE;
     }
     // границы матрицы
-    else if (rows < 0 || rows > 100000 || cols < 0 || cols > 100000)
+    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
     {
         code = INVALID_SIZE;
     }
@@ -140,6 +150,11 @@ int MatrixController::generateMatrix(
                 int col = colDist(gen);
                 double value = valueDist(gen);
 
+                if (value == 0.0)
+                {
+                    continue;
+                }
+
                 int insertCode = insertElement(matrix, row, col, value);
                 // + временный вывод прогресса
                 if (insertCode == OK) {already_generated++;printProgress("[Генерация]",already_generated,count);}
@@ -169,7 +184,10 @@ int MatrixController::loadMatrixFromFile(
 )
 {
     int code = OK;
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
 
     std::ifstream file;
     // открываем

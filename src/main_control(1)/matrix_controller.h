@@ -1,3 +1,5 @@
+#pragma once
+
 #include "matrix.h"
 
 #include <string>
@@ -5,6 +7,7 @@
 class MatrixController
 {
 public:
+    // В функциях создания result должен быть nullptr, при ошибке не меняется.
     int buildMatrix(
         int rows,
         int cols,

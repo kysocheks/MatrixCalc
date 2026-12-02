@@ -2,6 +2,7 @@
 #include "../main_control(1)/error_codes.h"
 
 #include <new>
+#include <cmath>
 
 #include <string>
 #include <sstream>
@@ -11,18 +12,21 @@
 int insertElement(Matrix* matrix, int row, int col, double value)
 {
     int code = OK;
-    // !!! по сути эту функцию вызывают только другие функции. поэтому все переданные
-    // сюда значения должны быть верными. (при обязательной проверке их в вызывающей функции)
-    // ПАМЯТКА ДЛЯ ДРУГОГО ЧЕЛОВЕКА - ЕСЛИ ВЫЗВАЛ insertElement, ПРОВЕРЬ ЗНАЧЕНИЯ ТАМ, ГДЕ ВЫЗЫВАЛ.
-
-    // возможные проверки (если все же поставим)
-    // if (matrix == nullptr)
-    // if (row < 0 || row >= matrix->rows || col < 0 || col >= matrix->cols) // диапазоны
+    if (matrix == nullptr)
+    {
+        return INVALID_MATRIX;
+    }
+    if (row < 0 || row >= matrix->rows || col < 0 || col >= matrix->cols ||
+        !std::isfinite(value) || value == 0.0)
+    {
+        return INVALID_ARGUMENT;
+    }
 
 
     // Ищем место для столбца
     Colhead* previousCol = nullptr;
     Colhead* currentCol = matrix->first_col;
+    bool columnCreated = false;
 
     while (currentCol != nullptr && currentCol->col < col)
     {
@@ -56,6 +60,7 @@ int insertElement(Matrix* matrix, int row, int col, double value)
                 previousCol->next = newCol;
             }
             currentCol = newCol;
+            columnCreated = true;
         }
     }
 
@@ -83,6 +88,19 @@ int insertElement(Matrix* matrix, int row, int col, double value)
             if (newNode == nullptr)
             {
                 code = MEMORY_ERROR;
+                // Если узел не создан, новый пустой столбец тоже удаляем
+                if (columnCreated)
+                {
+                    if (previousCol == nullptr)
+                    {
+                        matrix->first_col = currentCol->next;
+                    }
+                    else
+                    {
+                        previousCol->next = currentCol->next;
+                    }
+                    delete currentCol;
+                }
             }
             else
             {
@@ -112,7 +130,14 @@ int insertElement(Matrix* matrix, int row, int col, double value)
 
 int createMatrix(int rows, int cols, Matrix*& result)
 {
-    // также вызывается другой функцией, значения должны быть проверены там
+    if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
+    {
+        return INVALID_SIZE;
+    }
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     int code = OK;
     // создаем матрицу
     Matrix* matrix = new (std::nothrow) Matrix;
@@ -172,7 +197,11 @@ int loadMatrixDirect(
 )
 {
     int code = OK;
-    result = nullptr;
+    if (result != nullptr || expected < 0 ||
+        expected > static_cast<long long>(rows) * cols)
+    {
+        return INVALID_ARGUMENT;
+    }
 
     Matrix* matrix = nullptr;
 
@@ -200,7 +229,7 @@ int loadMatrixDirect(
         while (code == OK &&
                std::getline(file, line))
         {
-            if (line.empty())
+            if (line.find_first_not_of(" \t\r") == std::string::npos)
             {
                 // Пропускаем пустую строку
             }
@@ -222,6 +251,13 @@ int loadMatrixDirect(
                 }
                 else
                 {
+                    // Точка используется в формате из проекта данных.
+                    // Старые файлы без точки тоже читаем.
+                    lineStream >> std::ws;
+                    if (lineStream.peek() == '.')
+                    {
+                        lineStream.get();
+                    }
                     // В файле индексы с 1, в памяти с 0
                     int col = fileCol - 1;
 
@@ -277,8 +313,14 @@ int loadMatrixDirect(
 
                                 // Если пары закончились,
                                 // переходим к следующему столбцу
+                                lineStream >> std::ws;
+                                if (lineStream.eof())
+                                {
+                                    break;
+                                }
                                 if (!(lineStream >> fileRow))
                                 {
+                                    code = INVALID_FILETYPE;
                                     break;
                                 }
 
@@ -292,6 +334,11 @@ int loadMatrixDirect(
                                          fileRow > rows)
                                 {
                                     code = INVALID_SIZE;
+                                }
+                                else if (!std::isfinite(value) || value == 0.0 ||
+                                         loaded >= expected)
+                                {
+                                    code = INVALID_FILETYPE;
                                 }
                                 else
                                 {
@@ -383,7 +430,7 @@ int loadMatrixDirect(
         // Если чтение завершилось не из-за EOF,
         // значит произошла ошибка чтения.
         if (code == OK &&
-            !file.eof())
+            (file.bad() || !file.eof()))
         {
             code = IMPORT_ERROR;
         }
