@@ -1,34 +1,15 @@
 #include "main_control(1)/matrix_controller.h"
 #include "main_control(1)/error_codes.h"
 #include "memory_control(4)/memory_control.h"
+#include "matrix_operations/matrix_operations.h"
 
 #include <iostream>
 #include <iomanip>
 //пока подключим сюда консольный вывод, пока нет интерфейса
 
-
-int main()
+void tempOutput(Matrix *matrix)
 {
-    MatrixController controller;
-
-    Matrix* matrix = nullptr;
-    // тест генерации
-    // вызываем: сгенерировать матрицу
-    //int result = controller.generateMatrix(5,5,2,matrix);
-
-    // тест ввода с клавиатуры
-    Entry entries[3];
-    entries[0] = {0, 2, 5.0};
-    entries[1] = {1, 2, -2.0};
-    entries[2] = {2, 1, 7.0};
-    int result = controller.buildMatrix(5,6,1,entries,3,matrix);
-
-    // тут должна быть проверка на ошибку
-
-
-    if (result == OK)
-    {
-            // небольшой вывод (пока тут) - это тест - ИИ
+        // небольшой вывод (пока тут) - это тест - ИИ
         std::cout << std::fixed << std::setprecision(1);
         for (int row = 0; row < matrix->rows; row++)
         {
@@ -65,12 +46,55 @@ int main()
 
             std::cout << "\n";
         }
-        deleteMatrix(matrix);
+}
+
+
+int main()
+{
+    MatrixController controller;
+
+    Matrix* matrix = nullptr;
+    // тест генерации
+    // вызываем: сгенерировать матрицу
+    int result = controller.generateMatrix(100000,100000,1000000000,matrix);
+
+    // тест ввода с клавиатуры
+    //Entry entries[3];
+    //entries[0] = {0, 2, 5.0};
+    //entries[1] = {1, 2, -2.0};
+    //entries[2] = {2, 1, 7.0};
+    //int result = controller.buildMatrix(5,6,1,entries,3,matrix);
+
+    // тест загрузки из файла
+    //int result = controller.loadMatrixFromFile("test.txt", matrix);
+
+
+    if (result == OK)
+    {
+        //tempOutput(matrix);
     }
     else
     {
         std::cout << "error code: " << result << "\n";
     }
+
+
+    Matrix *sumResult = nullptr;
+    int sumCode = addMatrices(matrix, matrix, sumResult);
+
+    if (sumCode == OK)
+    {
+        std::cout << "result: \n";
+        //tempOutput(sumResult);
+    }
+    else
+    {
+        std::cout << "error code: " << sumCode << "\n";
+    }
+
+
+    deleteMatrix(matrix);
+    deleteMatrix(sumResult);
 
 
     return 0;

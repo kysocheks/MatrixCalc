@@ -4,6 +4,10 @@
 
 #include <iostream>
 #include <random>
+#include <fstream>
+
+// временно
+#include "progress.h"
 
 // эти функции уже вызываются интерфейсом, которому я бы не доверял
 // мало ли что пользователь введет и интерфейс это пропустит
@@ -19,19 +23,26 @@ int MatrixController::buildMatrix(
 )
 {
     int code = OK; // по умолчанию у нас все шикарно ваще
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     Matrix* matrix = nullptr;
 
     // Максимально возможное количество элементов
     long long total = static_cast<long long>(rows) * cols/10;
-    if (count < 0 || count > total)
+    if (expected != count || count < 0 || count > total)
     {
         code = INVALID_SIZE; // оставить эту или добавить новую?
     }
     // границы матрицы
-    else if (rows < 0 || rows > 100000 || cols < 0 || cols > 100000)
+    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
     {
         code = INVALID_SIZE;
+    }
+    else if (count > 0 && entries == nullptr)
+    {
+        code = INVALID_ARGUMENT;
     }
     else
     {
@@ -47,8 +58,8 @@ int MatrixController::buildMatrix(
             long long i = 0;
             while (i<count && code == OK) // вставляем только пока все без ошибок
             {
-                if (entries[i].col < 0 || entries[i].col > matrix->cols ||
-                    entries[i].row < 0 || entries[i].row > matrix->cols)
+                if (entries[i].col < 0 || entries[i].col >= matrix->cols ||
+                    entries[i].row < 0 || entries[i].row >= matrix->rows)
                 {
                     code = INVALID_SIZE; // наверное стоит другой написать, новый на индексы
                 }
@@ -93,7 +104,10 @@ int MatrixController::generateMatrix(
 )
 {
     int code = OK;
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     Matrix* matrix = nullptr;
 
     // чтобы переполнения int не было перевод rows в long long перед работой
@@ -103,7 +117,7 @@ int MatrixController::generateMatrix(
         return INVALID_SIZE;
     }
     // границы матрицы
-    else if (rows < 0 || rows > 100000 || cols < 0 || cols > 100000)
+    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
     {
         code = INVALID_SIZE;
     }
@@ -136,9 +150,14 @@ int MatrixController::generateMatrix(
                 int col = colDist(gen);
                 double value = valueDist(gen);
 
-                int insertCode = insertElement(matrix, row, col, value);
+                if (value == 0.0)
+                {
+                    continue;
+                }
 
-                if (insertCode == OK) {already_generated++;}
+                int insertCode = insertElement(matrix, row, col, value);
+                // + временный вывод прогресса
+                if (insertCode == OK) {already_generated++;printProgress("[Генерация]",already_generated,count);}
                 else if (insertCode == DUPLICATE_ELEMENT) {} // это нормально
                 else {code = insertCode;}    // какая либо другая ошибка
             }
@@ -155,4 +174,63 @@ int MatrixController::generateMatrix(
         result = matrix;
     }
     return code;
+}
+
+
+
+int MatrixController::loadMatrixFromFile(
+    const std::string& filename,
+    Matrix*& result
+)
+{
+    int code = OK;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+
+    std::ifstream file;
+    // открываем
+    file.open(filename);
+    if (!file.is_open())
+    {
+        code = IMPORT_ERROR;
+    }
+    else
+    {
+        int rows, cols;
+        long long expected;
+
+        // удалось ли считать 3 первых значения
+        if (!(file >> rows >> cols >> expected))
+        {
+            code = INVALID_FILETYPE;
+        }
+        else //  прочли. теперь проверить эти значения
+        {
+            // проверка значений: строка столбец
+            if (rows < 1 || rows > 100000 ||
+                cols < 1 || cols > 100000)
+            {
+                code = INVALID_SIZE;
+            }
+            else // проверка значений: кол-во ненулевых эл.
+            {
+                long long total = static_cast<long long>(rows) * cols / 10;
+                if (expected < 0 || expected > total)
+                {
+                    code = INVALID_SIZE;
+                }
+                else
+                {
+                    // значения первой строки верны. передаем управление блоку памяти.
+                    // с верными значениями
+                    code = loadMatrixDirect(rows, cols, expected, file, result);
+                }
+            }
+        }
+    }
+
+    return code;
+
 }
