@@ -6,6 +6,11 @@
 #include <string>
 #include <sstream>
 
+#include <fstream>
+#include <iostream>
+#include <charconv>
+#include <system_error>
+#include <locale>
 
 // и вообще этот алгоритм надо обязательно оптимизировать
 int insertElement(Matrix* matrix, int row, int col, double value)
@@ -413,4 +418,87 @@ int loadMatrixDirect(
     }
 
     return code;
+}
+
+int saveMatrixToFile(const Matrix* matrix, const char* path)
+{
+    // Проверка наличия матрицы
+    if (matrix == nullptr)
+    {
+        return INVALID_MATRIX;
+    }
+
+    // Проверка корректности пути к файлу
+    if (path == nullptr || path[0] == '\0')
+    {
+        std::cout << "Invalid path\n";
+        return EXPORT_ERROR;
+    }
+
+    std::ofstream file(path);
+
+    // Проверка открытия файла
+    if (!file.is_open())
+    {
+        std::cout << "File opening error: " << path << "\n";
+        return EXPORT_ERROR;
+    }
+
+    file.imbue(std::locale::classic());
+
+    // Запись заголовка файла
+    file << matrix->rows << " " << matrix->cols << " " << matrix->nonZeroCount << "\n";
+
+    const Colhead* col = matrix->first_col;
+    char buffer[64];
+
+    // Проход по непустым столбцам матрицы
+    while (col != nullptr)
+    {
+        file << col->col + 1;
+
+        const Node* node = col->first_el;
+
+        // Проход по элементам текущего столбца
+        while (node != nullptr)
+        {
+            // Преобразование значения в текст без потери точности
+            std::to_chars_result result = std::to_chars(buffer, buffer + sizeof(buffer), node->value);
+
+            // Проверка ошибки преобразования
+            if (result.ec != std::errc{})
+            {
+                std::cout << "Number conversion error: " << node->value << "\n";
+                return EXPORT_ERROR;
+            }
+
+            // Запись номера строки и значения элемента
+            file << " " << node->row + 1 << " ";
+            file.write(buffer, result.ptr - buffer);
+
+            node = node->next;
+        }
+
+        file << "\n";
+
+        // Проверка успешности записи столбца
+        if (!file)
+        {
+            std::cout << "Column writing error\n";
+            return EXPORT_ERROR;
+        }
+
+        col = col->next;
+    }
+
+    file.close();
+
+    // Проверка ошибок при завершении записи
+    if (!file)
+    {
+        std::cout << "File closing error\n";
+        return EXPORT_ERROR;
+    }
+
+    return OK;
 }

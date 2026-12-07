@@ -5,6 +5,8 @@
 
 #include <iostream>
 #include <iomanip>
+
+
 //пока подключим сюда консольный вывод, пока нет интерфейса
 
 void tempOutput(Matrix *matrix)
@@ -56,45 +58,40 @@ int main()
     Matrix* matrix = nullptr;
     // тест генерации
     // вызываем: сгенерировать матрицу
-    int result = controller.generateMatrix(100000,100000,1000000000,matrix);
+    //int result = controller.generateMatrix(100000,100000,1000000000,matrix);
 
     // тест ввода с клавиатуры
-    //Entry entries[3];
-    //entries[0] = {0, 2, 5.0};
-    //entries[1] = {1, 2, -2.0};
-    //entries[2] = {2, 1, 7.0};
-    //int result = controller.buildMatrix(5,6,1,entries,3,matrix);
+    Entry entries[3];
+    entries[0] = {0, 2, 5.2};
+    entries[1] = {1, 2, -2.33};
+    entries[2] = {2, 1, 7.712};
+    int result = controller.buildMatrix(5,6,3,entries,3,matrix);
 
     // тест загрузки из файла
     //int result = controller.loadMatrixFromFile("test.txt", matrix);
 
+    //if (result == OK)
+    //{
+    //    //tempOutput(matrix);
+    //}
+    //else
+    //{
+    //    std::cout << "error code: " << result << "\n";
+    //}
 
-    if (result == OK)
+
+    int export_code = saveMatrixToFile(matrix, "files\\export.txt");
+
+    if (export_code == OK)
     {
-        //tempOutput(matrix);
+        std::cout << "Matrix saved successfully" << std::endl;
     }
     else
     {
-        std::cout << "error code: " << result << "\n";
+        std::cout << "Export error: " << export_code << std::endl;
     }
-
-
-    Matrix *sumResult = nullptr;
-    int sumCode = addMatrices(matrix, matrix, sumResult);
-
-    if (sumCode == OK)
-    {
-        std::cout << "result: \n";
-        //tempOutput(sumResult);
-    }
-    else
-    {
-        std::cout << "error code: " << sumCode << "\n";
-    }
-
 
     deleteMatrix(matrix);
-    deleteMatrix(sumResult);
 
 
     return 0;
