@@ -56,7 +56,7 @@ int main()
     Matrix* matrix = nullptr;
     // тест генерации
     // вызываем: сгенерировать матрицу
-    int result = controller.generateMatrix(100000,100000,1000000000,matrix);
+    int result = controller.generateMatrix(10,10,1,matrix);
 
     // тест ввода с клавиатуры
     //Entry entries[3];
@@ -71,11 +71,11 @@ int main()
 
     if (result == OK)
     {
-        //tempOutput(matrix);
+        tempOutput(matrix);
     }
     else
     {
-        std::cout << "error code: " << result << "\n";
+        std::cout << "generate error code: " << result << "\n";
     }
 
 
@@ -85,7 +85,7 @@ int main()
     if (sumCode == OK)
     {
         std::cout << "result: \n";
-        //tempOutput(sumResult);
+        tempOutput(sumResult);
     }
     else
     {
