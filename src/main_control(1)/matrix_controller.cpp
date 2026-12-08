@@ -153,10 +153,14 @@ int MatrixController::loadMatrixFromFile(
 // Случайная дробь для выбора позиции
 static double randomOpen01(std::mt19937_64& gen)
 {
-    const long double maxValue = static_cast<long double>(std::mt19937_64::max()); // максимальное число
-    const long double value = static_cast<long double>(gen());                      // случайное
+    unsigned long long value = 0;
+    while (value == 0)
+    {
+        value = gen() >> 11;
+    }
 
-    return (value + 1.0L) / (maxValue + 2.0L);
+    // 53 бита: исключаем ноль и не достигаем единицы
+    return static_cast<double>(value) / 9007199254740992.0;
 }
 
 // Пропускаем gap пустых позиций перед следующим элементом.
@@ -176,10 +180,19 @@ static long long generateNextPosition(
         gap =static_cast<long long>(N*randomOpen01(gen));
 
         if (gap >= N) {gap = N - 1;} // защита диапазона
+    }
+    else if (n > N / 10)
+    {
+        // Если оставшиеся позиции заполнены плотно, выбираем последовательным проходом
+        double value = randomOpen01(gen);
+        double quotient = static_cast<double>(N - n) / static_cast<double>(N);
 
-        index += gap;  // получаем новый index
-        N -= gap + 1;
-        n = 0;       // больше не нужно выбирать
+        while (quotient > value)
+        {
+            gap++;
+            quotient *= static_cast<double>(N - n - gap) /
+                        static_cast<double>(N - gap);
+        }
     }
     else
     {
@@ -202,7 +215,7 @@ static long long generateNextPosition(
             double lhs = std::exp(std::log(y) /static_cast<double>(n - 1));
             double rhs =(static_cast<double>(quantl - gap) /static_cast<double>(quantl)) * (static_cast<double>(N) /(static_cast<double>(N) - X));
 
-            if (lhs <= rhs)
+            if (lhs < rhs)
             {
                 generated = true;
             }
@@ -223,7 +236,7 @@ static long long generateNextPosition(
                     limit = quantl;
                 }
 
-                double logProduct = 0.0;
+                double logProduct = std::log(y);
 
                 long long top = N - 1;
 
@@ -243,11 +256,11 @@ static long long generateNextPosition(
                 }
             }
         }
-
-        index += gap; // формируем новую позицию
-        N -= gap + 1; // формируем новое оставшееся число позиций
-        n--;          // осталось генерировать на 1 элемент меньше
     }
+
+    index += gap;
+    N -= gap + 1;
+    n--;
 
     return gap;
 }
@@ -262,7 +275,10 @@ int MatrixController::generateMatrix(
 )
 {
     int code = OK;
-    result = nullptr;
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
     Matrix* matrix = nullptr;
 
 
@@ -318,7 +334,7 @@ int MatrixController::generateMatrix(
                     {
 
                         // Получаем количество пропускаемых позиций
-                        long long gap = generateNextPosition(N, n, index, V, gen);
+                        generateNextPosition(N, n, index, V, gen);
 
                         if (index < 0 || index >= total)
                         {
@@ -380,8 +396,14 @@ int MatrixController::generateMatrix(
                                     }
                                     else
                                     {
+                                        float value = 0.0f;
+                                        while (value == 0.0f)
+                                        {
+                                            value = valueDist(gen);
+                                        }
+
                                         newNode->row = row;
-                                        newNode->value = valueDist(gen);
+                                        newNode->value = value;
                                         newNode->next = nullptr;
 
                                         // Первый элемент столбца
@@ -423,8 +445,6 @@ int MatrixController::generateMatrix(
     if (code != OK)
     {
         deleteMatrix(matrix);
-
-        result = nullptr;
     }
 
     return code;

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <algorithm>
 #include <new>
+#include <limits>
 
 #include "../main_control(1)/progress.h"
 
@@ -157,25 +158,30 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     {
                         // Элемент есть и в A, и в B
                         currentRow = nodeA->row;
-                        sum = nodeA->value + nodeB->value;
+                        sum = static_cast<double>(nodeA->value) + nodeB->value;
 
                         nodeA = nodeA->next;
                         nodeB = nodeB->next;
                     }
 
                     // Нулевые элементы в разреженной матрице не храним
-                    if (!std::isfinite(sum))
+                    if (!std::isfinite(sum) ||
+                        std::fabs(sum) > std::numeric_limits<float>::max())
                     {
                         code = NUMERIC_ERROR;
                     }
-                    else if (sum != 0.0)
+                    else
                     {
-                        code = insertElement(
-                            temp,
-                            currentRow,
-                            currentCol,
-                            sum
-                        );
+                        float value = static_cast<float>(sum);
+                        if (value != 0.0f)
+                        {
+                            code = insertElement(
+                                temp,
+                                currentRow,
+                                currentCol,
+                                value
+                            );
+                        }
                     }
                 }
 
@@ -305,20 +311,24 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
             else
             {
                 currentRow = nodeA->row;
-                difference = nodeA->value - nodeB->value;
+                difference = static_cast<double>(nodeA->value) - nodeB->value;
 
                 nodeA = nodeA->next;
                 nodeB = nodeB->next;
             }
 
-            if (!std::isfinite(difference))
+            if (!std::isfinite(difference) ||
+                std::fabs(difference) > std::numeric_limits<float>::max())
             {
                 code = NUMERIC_ERROR;
             }
-            else if (difference != 0.0)
+            else
             {
-             
-                code = insertElement(temp, currentRow, currentCol, difference);
+                float value = static_cast<float>(difference);
+                if (value != 0.0f)
+                {
+                    code = insertElement(temp, currentRow, currentCol, value);
+                }
             }
 
 
@@ -477,10 +487,18 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         // Записываем полученный столбец результата
         for (int i = 0; i < A->rows && code == OK; i++)
         {
-            if (sums[i] != 0)
+            if (!std::isfinite(sums[i]) ||
+                std::fabs(sums[i]) > std::numeric_limits<float>::max())
             {
-                code = insertElement(temp, i, columnB->col, sums[i]);
-
+                code = NUMERIC_ERROR;
+            }
+            else
+            {
+                float value = static_cast<float>(sums[i]);
+                if (value != 0.0f)
+                {
+                    code = insertElement(temp, i, columnB->col, value);
+                }
             }
         }
 

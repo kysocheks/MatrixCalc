@@ -12,6 +12,7 @@
 #include <charconv>
 #include <system_error>
 #include <locale>
+#include <limits>
 
 int insertElement(Matrix* matrix, int row, int col, double value)
 {
@@ -22,6 +23,16 @@ int insertElement(Matrix* matrix, int row, int col, double value)
     }
     if (row < 0 || row >= matrix->rows || col < 0 || col >= matrix->cols ||
         !std::isfinite(value) || value == 0.0)
+    {
+        return INVALID_ARGUMENT;
+    }
+    if (std::fabs(value) > std::numeric_limits<float>::max())
+    {
+        return INVALID_ARGUMENT;
+    }
+
+    float storedValue = static_cast<float>(value);
+    if (storedValue == 0.0f)
     {
         return INVALID_ARGUMENT;
     }
@@ -109,7 +120,7 @@ int insertElement(Matrix* matrix, int row, int col, double value)
             else
             {
                 newNode->row = row;
-                newNode->value = value;
+                newNode->value = storedValue;
 
                 // Вставляем Node в начало
                 if (previousNode == nullptr)
@@ -339,7 +350,12 @@ int loadMatrixDirect(
                                     code = INVALID_SIZE;
                                 }
                                 else if (!std::isfinite(value) || value == 0.0 ||
+                                         std::fabs(value) > std::numeric_limits<float>::max() ||
                                          loaded >= expected)
+                                {
+                                    code = INVALID_FILETYPE;
+                                }
+                                else if (static_cast<float>(value) == 0.0f)
                                 {
                                     code = INVALID_FILETYPE;
                                 }
@@ -366,7 +382,7 @@ int loadMatrixDirect(
                                         else
                                         {
                                             newNode->row = row;
-                                            newNode->value = value;
+                                            newNode->value = static_cast<float>(value);
                                             newNode->next = nullptr;
 
                                             // Первый элемент столбца
@@ -500,8 +516,17 @@ int saveMatrixToFile(const Matrix* matrix, const char* path)
         // Проход по элементам текущего столбца
         while (node != nullptr)
         {
+            if (!std::isfinite(node->value) || node->value == 0.0f)
+            {
+                return EXPORT_ERROR;
+            }
+
             // Преобразование значения в текст без потери точности
-            std::to_chars_result result = std::to_chars(buffer, buffer + sizeof(buffer), node->value);
+            std::to_chars_result result = std::to_chars(
+                buffer,
+                buffer + sizeof(buffer),
+                static_cast<double>(node->value)
+            );
 
             // Проверка ошибки преобразования
             if (result.ec != std::errc{})
