@@ -6,20 +6,10 @@
 #include <random>
 #include <fstream>
 
-// генерация
-#include <vector>
-#include <algorithm>
-#include <random>
-#include <unordered_set>
 #include <new>
 #include <cmath>
 
-// временно
 #include "progress.h"
-
-// эти функции уже вызываются интерфейсом, которому я бы не доверял
-// мало ли что пользователь введет и интерфейс это пропустит
-// здесь ведутся все проверки
 
 int MatrixController::buildMatrix(
     int rows,
@@ -30,7 +20,7 @@ int MatrixController::buildMatrix(
     Matrix*& result
 )
 {
-    int code = OK; // по умолчанию у нас все шикарно ваще
+    int code = OK;
     if (result != nullptr)
     {
         return INVALID_ARGUMENT;
@@ -41,7 +31,7 @@ int MatrixController::buildMatrix(
     long long total = static_cast<long long>(rows) * cols/10;
     if (expected != count || count < 0 || count > total)
     {
-        code = INVALID_SIZE; // оставить эту или добавить новую?
+        code = INVALID_SIZE;
     }
     // границы матрицы
     else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
@@ -69,7 +59,7 @@ int MatrixController::buildMatrix(
                 if (entries[i].col < 0 || entries[i].col >= matrix->cols ||
                     entries[i].row < 0 || entries[i].row >= matrix->rows)
                 {
-                    code = INVALID_SIZE; // наверное стоит другой написать, новый на индексы
+                    code = INVALID_SIZE;
                 }
                 else
                 {
@@ -149,8 +139,6 @@ int MatrixController::loadMatrixFromFile(
                 }
                 else
                 {
-                    // значения первой строки верны. передаем управление блоку памяти.
-                    // с верными значениями
                     code = loadMatrixDirect(rows, cols, expected, file, result);
                 }
             }
@@ -162,26 +150,17 @@ int MatrixController::loadMatrixFromFile(
 }
 
 
-// случайное число из интервала (0; 1)
+// Случайная дробь для выбора позиции
 static double randomOpen01(std::mt19937_64& gen)
 {
     const long double maxValue = static_cast<long double>(std::mt19937_64::max()); // максимальное число
     const long double value = static_cast<long double>(gen());                      // случайное
 
-    return (value + 1.0L) / (maxValue + 2.0L);             // получаем число (0,1). +1, +2 исключают получение 0 и 1.
+    return (value + 1.0L) / (maxValue + 2.0L);
 }
 
-// Генерация следующей позиции
-
-// N - количество оставшихся позиций
-// n - количество элементов, которые ещё нужно выбрать
-// index - текущая абсолютная позиция
-// V - текущее состояние генератора
-//
-// Возвращает gap - количество пустых позиций перед следующим
-// выбранным элементом.
-
-// Дополнительная память O(1).
+// Пропускаем gap пустых позиций перед следующим элементом.
+// N - оставшиеся позиции, n - оставшиеся элементы, index - текущая позиция.
 static long long generateNextPosition(
     long long& N,
     long long& n,
@@ -199,39 +178,26 @@ static long long generateNextPosition(
         if (gap >= N) {gap = N - 1;} // защита диапазона
 
         index += gap;  // получаем новый index
-        N -= gap + 1; // остается n-gap+1 позиций чтобы выбрать
+        N -= gap + 1;
         n = 0;       // больше не нужно выбирать
     }
     else
     {
-        // Основной вариант
-        // Для задачи: n <= 0.1 * N
-        // поэтому обычно используем Algorithm D.
-
         const long long quantl = N - n + 1;
         const double quant2 = static_cast<double>(quantl) / static_cast<double>(N);
         bool generated = false;// найден ли подходящий gap
 
         while (!generated)
         {
-            // за обьяснением математики обращаться к шуви!
-            // Генерация  gap
-            // exp(log((0,1)) / n)
             V =std::exp(std::log(randomOpen01(gen)) /static_cast<double>(n));
-            //   X = N * (1 - V)
             double X = static_cast<double>(N) * (1.0 - V);
-            // непрерывное X в целое gap
             gap = static_cast<long long>(X);
 
 
-            // Кандидат должен находиться в допустимом диапазоне
-            // Например, если после gap уже невозможно
-            // разместить оставшиеся элементы, кандидат
-            // отбрасывается.
+            // После пропуска должно хватить места оставшимся элементам
             if (gap >= quantl)  {continue;}
 
-            // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! - математическое обоснование разобраться
-            // первая проверка
+            // Первая проверка позиции
             double y = randomOpen01(gen) / quant2;
             double lhs = std::exp(std::log(y) /static_cast<double>(n - 1));
             double rhs =(static_cast<double>(quantl - gap) /static_cast<double>(quantl)) * (static_cast<double>(N) /(static_cast<double>(N) - X));
@@ -242,11 +208,7 @@ static long long generateNextPosition(
             }
             else
             {
-                // Кандидат не прошёл первую проверку
-                // Выполняем вторую проверку
-
-                // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-                // математическое обоснование разобраться
+                // Вторая проверка позиции
                 long long bottom;
                 long long limit;
 
@@ -347,7 +309,7 @@ int MatrixController::generateMatrix(
                     Node* lastNode = nullptr;
                     int currentCol = -1;
 
-                    std::uniform_real_distribution<float> valueDist(-100.0f, 100.0f);// отредачить диапазон!!!!!!!!!!!!!!!
+                    std::uniform_real_distribution<float> valueDist(-100.0f, 100.0f);
                     long long generated = 0;
 
 

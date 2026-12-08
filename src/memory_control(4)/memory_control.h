@@ -18,6 +18,8 @@ int loadMatrixDirect(
     Matrix*& result
 );
 
+int saveMatrixToFile(const Matrix* matrix, const char* path);
+
 // удалить матрицу
 void deleteMatrix(Matrix*& matrix);
 

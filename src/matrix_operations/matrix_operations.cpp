@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <new>
 
-// временно
 #include "../main_control(1)/progress.h"
 
 int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
@@ -37,10 +36,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 
         if (code == OK)
         {
-            /*
-             * Сначала определяем точное количество
-             * непустых столбцов, которые будут обработаны.
-             */
+            // Количество столбцов для вывода прогресса
             long long totalCols = 0;
 
             Colhead* tempA = A->first_col;
@@ -371,7 +367,6 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 
     Colhead** columnIndex = new (std::nothrow) Colhead * [A->cols]; // временный список указателей на ненулевые столбцы
 
-    // ПРОВЕРКА
     if (sums == nullptr || columnIndex == nullptr)
     {
         delete[] sums;
@@ -379,8 +374,6 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         deleteMatrix(temp);
         return MEMORY_ERROR;
     }
-
-    // мб проверка какая-то созданных массивов нужна?
 
     // инициализируем массив
     for (int i = 0; i < A->cols; i++)
@@ -425,7 +418,7 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         // проходка по столбцу
         Node* nodeB = columnB->first_el;
 
-        // горизонатальный цикл (охватывает все столбцы)
+        // Элементы текущего столбца B
         while (nodeB != nullptr && code == OK)
         {
             int k = nodeB->row;  // номер строки

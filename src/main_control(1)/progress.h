@@ -1,6 +1,6 @@
 #pragma once
 
-// Временный вывод прогресса
+// Вывод прогресса
 void printProgress(
     const char* operation,
     long long current,
