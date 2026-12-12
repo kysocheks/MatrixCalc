@@ -389,7 +389,7 @@ int MatrixController::generateMatrix(
                                 // Новый элемент
                                 if (code == OK)
                                 {
-                                    Node* newNode = new (std::nothrow) Node;
+                                    Node* newNode = allocateNode(*matrix);
                                     if (newNode == nullptr)
                                     {
                                         code = MEMORY_ERROR;
@@ -421,7 +421,6 @@ int MatrixController::generateMatrix(
                                         matrix->nonZeroCount++;
                                         generated++;
 
-                                        // Прогресс
                                         if (generated % 1000000 == 0 || generated == count)
                                         {
                                             printProgress("[Генерация]",generated,count);

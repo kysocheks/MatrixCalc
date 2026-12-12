@@ -17,6 +17,14 @@ struct Colhead
     Colhead* next;  // указатель на следующий ненулевой столбец
 };
 
+struct NodeBlock
+{
+    static constexpr int capacity = 65536; // кол-во элементов в блоке
+    NodeBlock* previous;
+    int used;
+    Node nodes[capacity];
+};
+
 // матрица
 struct Matrix
 {
@@ -24,6 +32,7 @@ struct Matrix
     int cols;               // кол-во столбцов
     long long nonZeroCount; // кол-во ненулевых эл. матрицы
     Colhead* first_col;     // указатель на первый ненулевой столбец матрицы
+    NodeBlock* nodeBlocks = nullptr; // последний выделенный блок узлов
 };
 
 // временное представление матрицы

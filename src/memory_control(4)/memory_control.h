@@ -6,6 +6,9 @@
 // создать матрицу без узлов; result должен быть nullptr
 int createMatrix(int rows, int cols, Matrix*& result);
 
+// получить свободный узел из блока матрицы
+Node* allocateNode(Matrix& matrix) noexcept;
+
 // создать и вставить узел
 int insertElement(Matrix* matrix, int row, int col, double value);
 

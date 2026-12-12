@@ -52,29 +52,29 @@ int main()
     Matrix* matrix = nullptr;
     Matrix* sumResult = nullptr;
 
-    int result = controller.generateMatrix(10,10,1,matrix);
+    int result = controller.generateMatrix(10000,10000,10000000,matrix);
 
     if (result == OK)
     {
-        tempOutput(matrix);
+        //tempOutput(matrix);
 
-        int sumCode = addMatrices(matrix, matrix, sumResult);
+        //int sumCode = addMatrices(matrix, matrix, sumResult);
 
-        if (sumCode == OK)
-        {
-            std::cout << "result: \n";
-            tempOutput(sumResult);
-        }
-        else
-        {
-            std::cout << "error code: " << sumCode << "\n";
-        }
+        //if (sumCode == OK)
+        //{
+        //    std::cout << "result: \n";
+        //    tempOutput(sumResult);
+        //}
+        //else
+        //{
+        //    std::cout << "error code: " << sumCode << "\n";
+        //}
 
         int exportCode = saveMatrixToFile(matrix, "files/export.txt");
 
         if (exportCode == OK)
         {
-            std::cout << "Matrix saved successfully\n";
+            std::cout << "\nMatrix saved successfully\n";
         }
         else
         {

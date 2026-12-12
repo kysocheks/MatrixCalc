@@ -14,6 +14,26 @@
 #include <locale>
 #include <limits>
 
+
+Node* allocateNode(Matrix& matrix) noexcept
+{
+    NodeBlock* block = matrix.nodeBlocks;
+    if (block == nullptr || block->used == NodeBlock::capacity)
+    {
+        block = new (std::nothrow) NodeBlock;
+        if (block == nullptr)
+        {
+            return nullptr; 
+        }
+        block->previous = matrix.nodeBlocks;
+        block->used = 0;
+        matrix.nodeBlocks = block;
+    }
+    Node* node = &block->nodes[block->used];
+    block->used = block->used + 1;
+    return node;
+}
+
 int insertElement(Matrix* matrix, int row, int col, double value)
 {
     int code = OK;
@@ -98,8 +118,7 @@ int insertElement(Matrix* matrix, int row, int col, double value)
         }
         else // элемента нет -> создаем
         {
-            // Создаём новый Node (аккуратно)
-            Node* newNode = new (std::nothrow) Node;
+            Node* newNode = allocateNode(*matrix);
             if (newNode == nullptr)
             {
                 code = MEMORY_ERROR;
@@ -182,22 +201,17 @@ void deleteMatrix(Matrix*& matrix)
 
         while (currentCol != nullptr)
         {
-            // проходимся по каждому столбцу
             Colhead* nextCol = currentCol->next;
-            Node* currentNode = currentCol->first_el;
-
-            // проходимся по каждому элементу
-            while (currentNode != nullptr)
-            {
-                Node* nextNode = currentNode->next;
-                delete currentNode;
-                currentNode = nextNode;
-            }
             delete currentCol;
-
             currentCol = nextCol;
         }
 
+        while (matrix->nodeBlocks != nullptr)
+        {
+            NodeBlock* block = matrix->nodeBlocks;
+            matrix->nodeBlocks = block->previous;
+            delete block;
+        }
         delete matrix;
         matrix = nullptr;
     }
@@ -371,9 +385,7 @@ int loadMatrixDirect(
                                     }
                                     else
                                     {
-                                        // Создаём новый элемент
-                                        Node* newNode =
-                                            new (std::nothrow) Node;
+                                        Node* newNode = allocateNode(*matrix);
 
                                         if (newNode == nullptr)
                                         {
@@ -476,78 +488,94 @@ int loadMatrixDirect(
 
 int saveMatrixToFile(const Matrix* matrix, const char* path)
 {
+    using namespace std;
+
     // Проверка наличия матрицы
     if (matrix == nullptr)
     {
         return INVALID_MATRIX;
     }
 
-    // Проверка корректности пути к файлу
+    // Проверка пути к файлу
     if (path == nullptr || path[0] == '\0')
     {
-        std::cout << "Invalid path\n";
+        cout << "Не указан путь к файлу." << endl;
         return EXPORT_ERROR;
     }
 
-    std::ofstream file(path);
-
-    // Проверка открытия файла
+    ofstream file(path);
     if (!file.is_open())
     {
-        std::cout << "File opening error: " << path << "\n";
+        cout << "Не удалось открыть файл " << path << endl;
         return EXPORT_ERROR;
     }
 
-    file.imbue(std::locale::classic());
+    cout << "Началось сохранение матрицы." << endl;
 
-    // Запись заголовка файла
-    file << matrix->rows << " " << matrix->cols << " " << matrix->nonZeroCount << "\n";
+    file.imbue(locale::classic());
 
+    // Записываем размеры матрицы и количество ненулевых элементов
+    file << matrix->rows << " " << matrix->cols << " "
+        << matrix->nonZeroCount << "\n";
+
+    const int n = 64 * 1024;
+    char mas[n];
+    // 64 байт хватает на номер строки, значение и два пробела.
+    const int pairReserve = 64;
     const Colhead* col = matrix->first_col;
-    char buffer[64];
 
-    // Проход по непустым столбцам матрицы
+    // Одна строка файла = один непустой столбец
     while (col != nullptr)
     {
         file << col->col + 1;
 
         const Node* node = col->first_el;
-
-        // Проход по элементам текущего столбца
         while (node != nullptr)
         {
-            if (!std::isfinite(node->value) || node->value == 0.0f)
+            ptrdiff_t i = 0;
+            // записываем пару чисел (строка+значение) в массив - массив потом записываем в файл
+            while (node != nullptr && n - i >= pairReserve)
             {
-                return EXPORT_ERROR;
+                if (!isfinite(node->value) || node->value == 0.0f)
+                {
+                    return EXPORT_ERROR;
+                }
+
+                mas[i] = ' ';
+                i++;
+                to_chars_result result = to_chars(mas + i, mas + n, node->row + 1);
+                if (result.ec != errc{})
+                {
+                    return EXPORT_ERROR;
+                }
+                // result.ptr указывает на первое свободное место в массиве.
+                i = result.ptr - mas;
+
+                mas[i] = ' ';
+                i++;
+                result = to_chars(mas + i, mas + n, static_cast<double>(node->value), chars_format::general, numeric_limits<double>::max_digits10);
+
+                if (result.ec != errc{})
+                {
+                    return EXPORT_ERROR;
+                }
+                i = result.ptr - mas;
+                node = node->next;
             }
 
-            // Преобразование значения в текст без потери точности
-            std::to_chars_result result = std::to_chars(
-                buffer,
-                buffer + sizeof(buffer),
-                static_cast<double>(node->value)
-            );
-
-            // Проверка ошибки преобразования
-            if (result.ec != std::errc{})
+            file.write(mas, i);
+            if (!file)
             {
-                std::cout << "Number conversion error: " << node->value << "\n";
+                cout << "Ошибка записи столбца." << endl;
                 return EXPORT_ERROR;
             }
-
-            // Запись номера строки и значения элемента
-            file << " " << node->row + 1 << " ";
-            file.write(buffer, result.ptr - buffer);
-
-            node = node->next;
         }
 
         file << "\n";
 
-        // Проверка успешности записи столбца
         if (!file)
         {
-            std::cout << "Column writing error\n";
+            cout << "Ошибка записи столбца." << endl;
             return EXPORT_ERROR;
         }
 
@@ -555,11 +583,9 @@ int saveMatrixToFile(const Matrix* matrix, const char* path)
     }
 
     file.close();
-
-    // Проверка ошибок при завершении записи
     if (!file)
     {
-        std::cout << "File closing error\n";
+        cout << "Ошибка при закрытии файла." << endl;
         return EXPORT_ERROR;
     }
 
