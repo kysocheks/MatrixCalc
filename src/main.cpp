@@ -52,34 +52,34 @@ int main()
     Matrix* matrix = nullptr;
     Matrix* sumResult = nullptr;
 
-    int result = controller.generateMatrix(10000,10000,10000000,matrix);
+    //int result = controller.generateMatrix(100000,100000,100000000,matrix);
+    int result = controller.loadMatrixFromFile("files\\export_100k.txt", matrix);
 
     if (result == OK)
     {
-        //tempOutput(matrix);
+        std::cout << "Import success\n";
+         
+        int sumCode = addMatrices(matrix, matrix, sumResult);
 
-        //int sumCode = addMatrices(matrix, matrix, sumResult);
-
-        //if (sumCode == OK)
-        //{
-        //    std::cout << "result: \n";
-        //    tempOutput(sumResult);
-        //}
-        //else
-        //{
-        //    std::cout << "error code: " << sumCode << "\n";
-        //}
-
-        int exportCode = saveMatrixToFile(matrix, "files/export.txt");
-
-        if (exportCode == OK)
+        if (sumCode == OK)
         {
-            std::cout << "\nMatrix saved successfully\n";
+            std::cout << "result: \n";
         }
         else
         {
-            std::cout << "Export error: " << exportCode << "\n";
+            std::cout << "error code: " << sumCode << "\n";
         }
+
+        //int exportCode = saveMatrixToFile(matrix, "files/export_100k.txt");
+        //
+        //if (exportCode == OK)
+        //{
+        //    std::cout << "\nMatrix saved successfully\n";
+        //}
+        //else
+        //{
+        //    std::cout << "Export error: " << exportCode << "\n";
+        //}
     }
     else
     {

@@ -5,7 +5,7 @@
 #include <cmath>
 
 #include <string>
-#include <sstream>
+#include <cstddef>
 
 #include <fstream>
 #include <iostream>
@@ -34,7 +34,14 @@ Node* allocateNode(Matrix& matrix) noexcept
     return node;
 }
 
-int insertElement(Matrix* matrix, int row, int col, double value)
+int insertElement(
+    Matrix* matrix,
+    int row,
+    int col,
+    double value,
+    Colhead*& lastCol,
+    Node*& lastNode
+)
 {
     int code = OK;
     if (matrix == nullptr)
@@ -62,6 +69,12 @@ int insertElement(Matrix* matrix, int row, int col, double value)
     Colhead* previousCol = nullptr;
     Colhead* currentCol = matrix->first_col;
     bool columnCreated = false;
+
+    // Если столбцы идут по порядку, продолжаем поиск с последнего столбца
+    if (lastCol != nullptr && lastCol->col <= col)
+    {
+        currentCol = lastCol;
+    }
 
     while (currentCol != nullptr && currentCol->col < col)
     {
@@ -104,6 +117,13 @@ int insertElement(Matrix* matrix, int row, int col, double value)
         // Ищем место для строки.
         Node* previousNode = nullptr;
         Node* currentNode = currentCol->first_el;
+
+        // Продолжаем с последнего узла только в том же столбце
+        if (lastCol == currentCol && lastNode != nullptr && lastNode->row <= row)
+        {
+            currentNode = lastNode;
+        }
+
         while (currentNode != nullptr && currentNode->row < row)
         {
             previousNode = currentNode;
@@ -155,6 +175,8 @@ int insertElement(Matrix* matrix, int row, int col, double value)
                 }
 
                 matrix->nonZeroCount++;
+                lastCol = currentCol;
+                lastNode = newNode;
             }
         }
     }
@@ -232,255 +254,252 @@ int loadMatrixDirect(
         return INVALID_ARGUMENT;
     }
 
+    // Создаём пустую матрицу
     Matrix* matrix = nullptr;
-
-    // Первый этап. Создать пустую матрицу
-    int createCode = createMatrix(
-        rows,
-        cols,
-        matrix
-    );
-
-    if (createCode != OK)
+    code = createMatrix(rows, cols, matrix);
+    if (code != OK)
     {
-        code = createCode;
+        return code;
     }
-    else
+
+    Colhead* lastCol = nullptr; // последний столбец
+    long long loaded = 0;       // сколько элементов считали
+
+    const std::size_t blockSize = 1024 * 1024;
+    const char* spaces = " \t\r";
+    std::string buffer;
+    std::size_t lineStart = 0;   // начало строки
+    std::size_t searchStart = 0; // откуда ищем конец строки
+
+    // Одна строка файла = один непустой столбец
+    while (code == OK)
     {
-        Colhead* lastCol = nullptr; // указатель на последний столбец
-        int prevCol = -1;            // предыдущий столбец
-        long long loaded = 0;        // сколько реально загрузили
-
-        std::string line;
-
-        // Одна строка = один столбец.
-        while (code == OK &&
-               std::getline(file, line))
+        std::size_t n = buffer.find('\n', searchStart);
+        if (n == std::string::npos)
         {
-            if (line.find_first_not_of(" \t\r") == std::string::npos)
+            if (file.eof())
             {
-                // Пропускаем пустую строку
+                break;
+            }
+
+            // Если строка не поместилась в блок, оставляем её начало в буфере
+            buffer.erase(0, lineStart);
+            lineStart = 0;
+            searchStart = buffer.size();
+
+            try
+            {
+                buffer.resize(searchStart + blockSize);
+            }
+            catch (const std::bad_alloc&)
+            {
+                code = MEMORY_ERROR;
+                break;
+            }
+
+            // Считываем следующий блок
+            file.read(buffer.data() + searchStart, blockSize);
+            if (file.bad() || (file.fail() && !file.eof()))
+            {
+                code = IMPORT_ERROR;
+                break;
+            }
+            buffer.resize(searchStart + file.gcount());
+
+            // В конце файла может не быть переноса строки
+            if (file.eof())
+            {
+                buffer += '\n';
+            }
+            continue;
+        }
+
+        // Считываем столбец до конца строки (позиция n)
+        const char* mas = buffer.data();
+        std::size_t i = buffer.find_first_not_of(spaces, lineStart);
+        lineStart = n + 1;
+        searchStart = lineStart;
+
+        if (i >= n) // пустая строка
+        {
+            continue;
+        }
+
+        // Считываем номер столбца
+        int fileCol;
+        if (mas[i] == '+' && mas[i + 1] != '-') // from_chars не читает плюс перед числом
+        {
+            i++;
+        }
+
+        std::from_chars_result readResult = std::from_chars(mas + i, mas + n, fileCol);
+        if (readResult.ec != std::errc{})
+        {
+            code = INVALID_FILETYPE;
+            break;
+        }
+        if (fileCol < 1 || fileCol > cols)
+        {
+            code = INVALID_SIZE;
+            break;
+        }
+
+        // После номера столбца может стоять точка
+        std::size_t endCol = readResult.ptr - mas;
+        i = buffer.find_first_not_of(spaces, endCol);
+        if (i < n && mas[i] == '.')
+        {
+            i = buffer.find_first_not_of(spaces, i + 1);
+        }
+        else if (i == endCol)
+        {
+            code = INVALID_FILETYPE;
+            break;
+        }
+
+        // В файле нумерация с 1, в памяти с 0
+        int col = fileCol - 1;
+
+        // Столбец не должен быть пустым. Номера идут по возрастанию
+        if (i >= n || (lastCol != nullptr && col <= lastCol->col))
+        {
+            code = INVALID_FILETYPE;
+            break;
+        }
+
+        // Новый столбец
+        Colhead* newCol = new (std::nothrow) Colhead;
+        if (newCol == nullptr)
+        {
+            code = MEMORY_ERROR;
+            break;
+        }
+
+        newCol->col = col;
+        newCol->first_el = nullptr;
+        newCol->next = nullptr;
+
+        if (lastCol == nullptr) // первый столбец
+        {
+            matrix->first_col = newCol;
+        }
+        else // добавляем в конец
+        {
+            lastCol->next = newCol;
+        }
+        lastCol = newCol;
+
+        // Считываем пары чисел (номер строки и значение)
+        Node* lastNode = nullptr;
+        while (i < n && code == OK)
+        {
+            int fileRow;
+            double value;
+
+            // Номер строки
+            if (mas[i] == '+' && mas[i + 1] != '-')
+            {
+                i++;
+            }
+            readResult = std::from_chars(mas + i, mas + n, fileRow);
+
+            // Между номером строки и значением должен быть пробел
+            std::size_t endRow = readResult.ptr - mas;
+            i = endRow;
+            while (i < n && (mas[i] == ' ' || mas[i] == '\t' || mas[i] == '\r'))
+            {
+                i++;
+            }
+            if (readResult.ec != std::errc{} || i == endRow || i == n)
+            {
+                code = INVALID_FILETYPE;
+                break;
+            }
+
+            // Значение элемента
+            if (mas[i] == '+' && mas[i + 1] != '-')
+            {
+                i++;
+            }
+            readResult = std::from_chars(
+                mas + i, mas + n, value, std::chars_format::general
+            );
+
+            // Переходим к следующей паре или к концу строки
+            std::size_t endValue = readResult.ptr - mas;
+            i = endValue;
+            while (i < n && (mas[i] == ' ' || mas[i] == '\t' || mas[i] == '\r'))
+            {
+                i++;
+            }
+
+            if (readResult.ec != std::errc{} || (i < n && i == endValue))
+            {
+                code = INVALID_FILETYPE;
+                break;
+            }
+            if (fileRow < 1 || fileRow > rows)
+            {
+                code = INVALID_SIZE;
+                break;
+            }
+
+            int row = fileRow - 1;
+            // Строки в столбце должны идти по возрастанию
+            if ((lastNode != nullptr && row <= lastNode->row) || loaded >= expected)
+            {
+                code = INVALID_FILETYPE;
+            }
+            else if (!std::isfinite(value) ||
+                     std::fabs(value) > std::numeric_limits<float>::max() ||
+                     static_cast<float>(value) == 0.0f)
+            {
+                code = INVALID_FILETYPE;
             }
             else
             {
-                // Поток для чтения текущей строки
-                std::stringstream lineStream(line);
-
-                int fileCol;
-
-                // Считываем первое значение строки — столбец
-                if (!(lineStream >> fileCol))
+                Node* newNode = allocateNode(*matrix);
+                if (newNode == nullptr)
                 {
-                    code = INVALID_FILETYPE;
-                }
-                else if (fileCol < 1 || fileCol > cols)
-                {
-                    code = INVALID_SIZE;
+                    code = MEMORY_ERROR;
                 }
                 else
                 {
-                    // Точка используется в формате из проекта данных.
-                    // Старые файлы без точки тоже читаем.
-                    lineStream >> std::ws;
-                    if (lineStream.peek() == '.')
+                    newNode->row = row;
+                    newNode->value = static_cast<float>(value);
+                    newNode->next = nullptr;
+
+                    if (lastNode == nullptr) // первый элемент столбца
                     {
-                        lineStream.get();
+                        newCol->first_el = newNode;
                     }
-                    // В файле индексы с 1, в памяти с 0
-                    int col = fileCol - 1;
-
-                    // Файл должен быть отсортирован по столбцам
-                    if (col <= prevCol)
+                    else // добавляем в конец
                     {
-                        code = INVALID_FILETYPE;
+                        lastNode->next = newNode;
                     }
-                    else
-                    {
-                        // Создаём новый столбец
-                        Colhead* newCol =
-                            new (std::nothrow) Colhead;
 
-                        if (newCol == nullptr)
-                        {
-                            code = MEMORY_ERROR;
-                        }
-                        else
-                        {
-                            // Создаём структуру столбца
-                            newCol->col = col;
-                            newCol->first_el = nullptr;
-                            newCol->next = nullptr;
-
-                            // Вставка столбца в матрицу
-                            if (matrix->first_col == nullptr)
-                            {
-                                // Первый столбец
-                                matrix->first_col = newCol;
-                            }
-                            else
-                            {
-                                // Добавляем в конец
-                                lastCol->next = newCol;
-                            }
-
-                            // Запоминаем последний столбец
-                            lastCol = newCol;
-
-                            // Работа с элементами текущего столбца
-                            Node* lastNode = nullptr;
-
-                            // Предыдущая строка
-                            int prevRow = -1;
-
-                            // Читаем пары:
-                            // строка значение
-                            while (code == OK) // --------- работа с элементами столбца ---
-                            {
-                                int fileRow;
-                                double value;
-
-                                // Если пары закончились,
-                                // переходим к следующему столбцу
-                                lineStream >> std::ws;
-                                if (lineStream.eof())
-                                {
-                                    break;
-                                }
-                                if (!(lineStream >> fileRow))
-                                {
-                                    code = INVALID_FILETYPE;
-                                    break;
-                                }
-
-                                // После строки обязательно
-                                // должно идти значение
-                                if (!(lineStream >> value))
-                                {
-                                    code = INVALID_FILETYPE;
-                                }
-                                else if (fileRow < 1 ||
-                                         fileRow > rows)
-                                {
-                                    code = INVALID_SIZE;
-                                }
-                                else if (!std::isfinite(value) || value == 0.0 ||
-                                         std::fabs(value) > std::numeric_limits<float>::max() ||
-                                         loaded >= expected)
-                                {
-                                    code = INVALID_FILETYPE;
-                                }
-                                else if (static_cast<float>(value) == 0.0f)
-                                {
-                                    code = INVALID_FILETYPE;
-                                }
-                                else
-                                {
-                                    // В файле с 1, в памяти с 0
-                                    int row = fileRow - 1;
-
-                                    // Строки должны быть отсортированы
-                                    if (row <= prevRow)
-                                    {
-                                        code = INVALID_FILETYPE;
-                                    }
-                                    else
-                                    {
-                                        Node* newNode = allocateNode(*matrix);
-
-                                        if (newNode == nullptr)
-                                        {
-                                            code = MEMORY_ERROR;
-                                        }
-                                        else
-                                        {
-                                            newNode->row = row;
-                                            newNode->value = static_cast<float>(value);
-                                            newNode->next = nullptr;
-
-                                            // Первый элемент столбца
-                                            if (newCol->first_el == nullptr)
-                                            {
-                                                newCol->first_el = newNode;
-                                            }
-                                            else
-                                            {
-                                                // Добавляем в конец
-                                                lastNode->next = newNode;
-                                            }
-
-                                            // Запоминаем последний элемент
-                                            lastNode = newNode;
-
-                                            // Запоминаем строку
-                                            // для следующей проверки
-                                            prevRow = row;
-
-                                            // Увеличиваем количество
-                                            loaded++;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Работа со строкой завершена.
-                            // В каждом столбце должен быть
-                            // хотя бы один элемент.
-                            if (code == OK &&
-                                newCol->first_el == nullptr)
-                            {
-                                code = INVALID_FILETYPE;
-                            }
-
-                            // Запоминаем столбец для следующей
-                            // проверки сортировки
-                            prevCol = col;
-                        }
-                    }
-                }
-
-                // После последней пары не должно остаться лишних данных
-                if (code == OK)
-                {
-                    lineStream >> std::ws;
-
-                    if (!lineStream.eof())
-                    {
-                        code = INVALID_FILETYPE;
-                    }
+                    lastNode = newNode;
+                    loaded++;
                 }
             }
         }
-
-        // Если чтение завершилось не из-за EOF,
-        // значит произошла ошибка чтения.
-        if (code == OK &&
-            (file.bad() || !file.eof()))
-        {
-            code = IMPORT_ERROR;
-        }
-
-        // Количество считанных элементов должно
-        // совпадать с количеством из заголовка.
-        if (code == OK &&
-            loaded != expected)
-        {
-            code = INVALID_FILETYPE;
-        }
-
-        // Если всё прошло успешно,
-        // передаём матрицу наружу.
-        if (code == OK)
-        {
-            matrix->nonZeroCount = loaded;
-            result = matrix;
-        }
     }
 
-    // При любой ошибке удаляем частично
-    // созданную матрицу.
+    // Проверяем количество элементов по заголовку файла
+    if (code == OK && loaded != expected)
+    {
+        code = INVALID_FILETYPE;
+    }
+
+    // При ошибке удаляем частично созданную матрицу
     if (code != OK)
     {
         deleteMatrix(matrix);
+    }
+    else
+    {
+        matrix->nonZeroCount = loaded;
+        result = matrix;
     }
 
     return code;

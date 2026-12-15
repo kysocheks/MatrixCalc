@@ -70,6 +70,8 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
 
             Colhead* colA = A->first_col;
             Colhead* colB = B->first_col;
+            Colhead* lastCol = nullptr;
+            Node* lastNode = nullptr;
 
             long long processedCols = 0;
 
@@ -120,13 +122,13 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                        code == OK)
                 {
                     int currentRow;
-                    double sum;
+                    double summa;
 
                     if (nodeA == nullptr)
                     {
                         // Элемент есть только в B
                         currentRow = nodeB->row;
-                        sum = nodeB->value;
+                        summa = nodeB->value;
 
                         nodeB = nodeB->next;
                     }
@@ -134,7 +136,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     {
                         // Элемент есть только в A
                         currentRow = nodeA->row;
-                        sum = nodeA->value;
+                        summa = nodeA->value;
 
                         nodeA = nodeA->next;
                     }
@@ -142,7 +144,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     {
                         // Элемент есть только в A
                         currentRow = nodeA->row;
-                        sum = nodeA->value;
+                        summa = nodeA->value;
 
                         nodeA = nodeA->next;
                     }
@@ -150,7 +152,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     {
                         // Элемент есть только в B
                         currentRow = nodeB->row;
-                        sum = nodeB->value;
+                        summa = nodeB->value;
 
                         nodeB = nodeB->next;
                     }
@@ -158,28 +160,32 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     {
                         // Элемент есть и в A, и в B
                         currentRow = nodeA->row;
-                        sum = static_cast<double>(nodeA->value) + nodeB->value;
+                        summa = static_cast<double>(nodeA->value) + nodeB->value;
 
                         nodeA = nodeA->next;
                         nodeB = nodeB->next;
                     }
 
-                    // Нулевые элементы в разреженной матрице не храним
-                    if (!std::isfinite(sum) ||
-                        std::fabs(sum) > std::numeric_limits<float>::max())
+                    // Проверяем, можно ли сохранить сумму в float
+                    if (!std::isfinite(summa) ||
+                        std::fabs(summa) > std::numeric_limits<float>::max())
                     {
                         code = NUMERIC_ERROR;
                     }
                     else
                     {
-                        float value = static_cast<float>(sum);
+                        float value = static_cast<float>(summa);
+
+                        // Нулевые элементы в разреженной матрице не храним
                         if (value != 0.0f)
                         {
                             code = insertElement(
                                 temp,
                                 currentRow,
                                 currentCol,
-                                value
+                                value,
+                                lastCol,
+                                lastNode
                             );
                         }
                     }
@@ -250,6 +256,8 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
    
     Colhead* colA = A->first_col;
     Colhead* colB = B->first_col;
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
 
     while ((colA != nullptr || colB != nullptr) && code == OK)
     {
@@ -327,7 +335,7 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                 float value = static_cast<float>(difference);
                 if (value != 0.0f)
                 {
-                    code = insertElement(temp, currentRow, currentCol, value);
+                    code = insertElement(temp, currentRow, currentCol, value, lastCol, lastNode);
                 }
             }
 
@@ -411,6 +419,8 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     // Проходимся по столбцам матрицы B
 
     Colhead* columnB = B->first_col;
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
 
     while (columnB != nullptr && code == OK)
     {
@@ -497,7 +507,7 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                 float value = static_cast<float>(sums[i]);
                 if (value != 0.0f)
                 {
-                    code = insertElement(temp, i, columnB->col, value);
+                    code = insertElement(temp, i, columnB->col, value, lastCol, lastNode);
                 }
             }
         }

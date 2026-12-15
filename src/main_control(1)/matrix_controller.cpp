@@ -53,6 +53,8 @@ int MatrixController::buildMatrix(
         else
         {
             // смотрим entries, заполняем матрицу
+            Colhead* lastCol = nullptr;
+            Node* lastNode = nullptr;
             long long i = 0;
             while (i<count && code == OK) // вставляем только пока все без ошибок
             {
@@ -67,7 +69,9 @@ int MatrixController::buildMatrix(
                         matrix,
                         entries[i].row,
                         entries[i].col,
-                        entries[i].value
+                        entries[i].value,
+                        lastCol,
+                        lastNode
                     );
                     // ошибка insert
                     if (insertCode != OK)
@@ -106,8 +110,8 @@ int MatrixController::loadMatrixFromFile(
     }
 
     std::ifstream file;
-    // открываем
-    file.open(filename);
+    // Читаем блоками, переносы строк обрабатываем сами
+    file.open(filename, std::ios::binary);
     if (!file.is_open())
     {
         code = IMPORT_ERROR;

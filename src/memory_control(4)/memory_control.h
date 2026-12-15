@@ -9,8 +9,16 @@ int createMatrix(int rows, int cols, Matrix*& result);
 // получить свободный узел из блока матрицы
 Node* allocateNode(Matrix& matrix) noexcept;
 
-// создать и вставить узел
-int insertElement(Matrix* matrix, int row, int col, double value);
+// Создать и вставить узел. Для каждой матрицы начинаем с lastCol = nullptr и lastNode = nullptr.
+// После успешной вставки сохраняем в них столбец и новый узел.
+int insertElement(
+    Matrix* matrix,
+    int row,
+    int col,
+    double value,
+    Colhead*& lastCol,
+    Node*& lastNode
+);
 
 // считать файл и создать узлы; result должен быть nullptr
 int loadMatrixDirect(
