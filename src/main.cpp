@@ -25,11 +25,11 @@ void tempOutput(Matrix *matrix)
 
             if (col != nullptr && col->col == currentCol)
             {
-                Node* node = col->first_el;
+                Node* node = getNode(*matrix, col->first_el);
 
                 while (node != nullptr && node->row < row)
                 {
-                    node = node->next;
+                    node = getNextNode(*matrix, node);
                 }
 
                 if (node != nullptr && node->row == row)
@@ -52,34 +52,35 @@ int main()
     Matrix* matrix = nullptr;
     Matrix* sumResult = nullptr;
 
-    //int result = controller.generateMatrix(100000,100000,100000000,matrix);
-    int result = controller.loadMatrixFromFile("files\\export_100k.txt", matrix);
+    int result = controller.loadMatrixFromFile("files/test.txt", matrix);
+    //int result = controller.generateMatrix(10,10,10,matrix);
 
     if (result == OK)
     {
-        std::cout << "Import success\n";
-         
+        tempOutput(matrix);
+
         int sumCode = addMatrices(matrix, matrix, sumResult);
 
         if (sumCode == OK)
         {
             std::cout << "result: \n";
+            tempOutput(sumResult);
         }
         else
         {
             std::cout << "error code: " << sumCode << "\n";
         }
 
-        //int exportCode = saveMatrixToFile(matrix, "files/export_100k.txt");
-        //
-        //if (exportCode == OK)
-        //{
-        //    std::cout << "\nMatrix saved successfully\n";
-        //}
-        //else
-        //{
-        //    std::cout << "Export error: " << exportCode << "\n";
-        //}
+        int exportCode = saveMatrixToFile(sumResult, "files/export.txt");
+
+        if (exportCode == OK)
+        {
+            std::cout << "\nMatrix saved successfully\n";
+        }
+        else
+        {
+            std::cout << "Export error: " << exportCode << "\n";
+        }
     }
     else
     {

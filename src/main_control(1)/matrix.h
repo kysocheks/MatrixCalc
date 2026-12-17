@@ -1,44 +1,57 @@
 #pragma once
 
-// основные структуры матрицы
-// ненулевой элемент матрицы
+#include <cstdint>
+
+// Идентификатор узла внутри общего пула матрицы
+using NodeId = uint32_t;
+// Специальное значение - следующего узла нет
+constexpr NodeId INVALID_NODE = UINT32_MAX;
+
+// Ненулевой элемент матрицы.
 struct Node
 {
-    int row;    // номер строки
-    float value;// значение элемента
-    Node* next; // указатель на след. ненулевой элемент столбца
+    int row;         // номер строки
+    float value;     // значение элемента
+    NodeId next;     // идентификатор следующего узла
 };
 
-// ненулевой столбец
+// Ненулевой столбец.
 struct Colhead
 {
-    int col;        // номер столбца
-    Node* first_el; // указатель на первый ненулевой эл. столбца
-    Colhead* next;  // указатель на следующий ненулевой столбец
+    int col;         // номер столбца
+    NodeId first_el; // идентификатор первого ненулевого элемента
+    Colhead* next;   // следующий ненулевой столбец
 };
 
+// Блок узлов.
+// Блоки физически выделяются отдельно, поэтому их адреса не меняются.
 struct NodeBlock
 {
-    static constexpr int capacity = 65536; // кол-во элементов в блоке
-    NodeBlock* previous;
-    int used;
-    Node nodes[capacity];
+    static constexpr uint32_t capacity = 65536; // 2**16
+
+    uint32_t used;   // сколько узлов уже занято в блоке
+    Node nodes[capacity]; // ноды
 };
 
-// матрица
+// Матрица.
 struct Matrix
 {
-    int rows;               // кол-во строк
-    int cols;               // кол-во столбцов
-    long long nonZeroCount; // кол-во ненулевых эл. матрицы
-    Colhead* first_col;     // указатель на первый ненулевой столбец матрицы
-    NodeBlock* nodeBlocks = nullptr; // последний выделенный блок узлов
+    int rows;                  // кол-во строк
+    int cols;                  // кол-во столбцов
+    long long nonZeroCount;    // кол-во ненулевых элементов
+    Colhead* first_col;        // первый ненулевой столбец
+
+    // Таблица физических блоков
+    // NodeId -> blockIndex + offset внутри этого блока
+    NodeBlock** nodeBlocks; // указатели на блоки (массив)
+    uint32_t nodeBlockCount; // кол-во созданных блоков
+    uint32_t nodeBlockCapacity; // размер массива nodeblocks
 };
 
-// временное представление матрицы
+// Временное представление матрицы.
 struct Entry
 {
-    int row;     // строка
-    int col;     // столбец
-    double value;//значение
+    int row;      // строка
+    int col;      // столбец
+    double value; // значение
 };

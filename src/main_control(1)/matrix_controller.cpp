@@ -53,8 +53,6 @@ int MatrixController::buildMatrix(
         else
         {
             // смотрим entries, заполняем матрицу
-            Colhead* lastCol = nullptr;
-            Node* lastNode = nullptr;
             long long i = 0;
             while (i<count && code == OK) // вставляем только пока все без ошибок
             {
@@ -69,9 +67,7 @@ int MatrixController::buildMatrix(
                         matrix,
                         entries[i].row,
                         entries[i].col,
-                        entries[i].value,
-                        lastCol,
-                        lastNode
+                        entries[i].value
                     );
                     // ошибка insert
                     if (insertCode != OK)
@@ -110,8 +106,8 @@ int MatrixController::loadMatrixFromFile(
     }
 
     std::ifstream file;
-    // Читаем блоками, переносы строк обрабатываем сами
-    file.open(filename, std::ios::binary);
+    // открываем
+    file.open(filename);
     if (!file.is_open())
     {
         code = IMPORT_ERROR;
@@ -153,6 +149,7 @@ int MatrixController::loadMatrixFromFile(
 
 }
 
+// РАЗОБРАТЬСЯ В МАТЕМАТИКЕ ЭТОГО
 
 // Случайная дробь для выбора позиции
 static double randomOpen01(std::mt19937_64& gen)
@@ -370,7 +367,7 @@ int MatrixController::generateMatrix(
                                     else
                                     {
                                         newCol->col = col;
-                                        newCol->first_el = nullptr;
+                                        newCol->first_el = INVALID_NODE;
                                         newCol->next = nullptr;
 
                                         // Первый столбец
@@ -393,7 +390,9 @@ int MatrixController::generateMatrix(
                                 // Новый элемент
                                 if (code == OK)
                                 {
-                                    Node* newNode = allocateNode(*matrix);
+                                    // создаем ноду ПО НОВОМУ!!!
+                                    NodeId newNodeId = INVALID_NODE;
+                                    Node* newNode = allocateNode(*matrix, newNodeId);
                                     if (newNode == nullptr)
                                     {
                                         code = MEMORY_ERROR;
@@ -408,17 +407,20 @@ int MatrixController::generateMatrix(
 
                                         newNode->row = row;
                                         newNode->value = value;
-                                        newNode->next = nullptr;
+                                        newNode->next = INVALID_NODE;
 
                                         // Первый элемент столбца
-                                        if (lastCol->first_el == nullptr)
+                                        if (lastCol->first_el == INVALID_NODE)
                                         {
-                                            lastCol->first_el = newNode;
+                                            lastCol->first_el = newNodeId;
                                         }
                                         else
                                         {
                                             // Добавление в конец списка
-                                            lastNode->next = newNode;
+                                            lastNode->next = newNodeId;
+                                            // lastNode используется только для быстрого добавления
+                                            // следующего элемента в конец текущего столбца.
+                                            // Сама постоянная связь между Node хранится через NodeId.
                                         }
 
                                         lastNode = newNode;

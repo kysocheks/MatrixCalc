@@ -3,24 +3,26 @@
 #include "../main_control(1)/matrix.h"
 #include <fstream>
 
-// создать матрицу без узлов; result должен быть nullptr
+// Получить адрес узла по его компактному идентификатору.
+Node* getNode(const Matrix& matrix, NodeId id) noexcept;
+
+// Получить первый узел столбца.
+Node* getFirstNode(const Matrix& matrix, const Colhead* column) noexcept;
+
+// Получить следующий узел связного списка.
+Node* getNextNode(const Matrix& matrix, const Node* node) noexcept;
+
+// Получить свободный узел из блока матрицы.
+// id получает NodeId нового узла.
+Node* allocateNode(Matrix& matrix, NodeId& id) noexcept;
+
+// Создать и вставить узел.
+int insertElement(Matrix* matrix, int row, int col, double value);
+
+// Создать матрицу без узлов; result должен быть nullptr.
 int createMatrix(int rows, int cols, Matrix*& result);
 
-// получить свободный узел из блока матрицы
-Node* allocateNode(Matrix& matrix) noexcept;
-
-// Создать и вставить узел. Для каждой матрицы начинаем с lastCol = nullptr и lastNode = nullptr.
-// После успешной вставки сохраняем в них столбец и новый узел.
-int insertElement(
-    Matrix* matrix,
-    int row,
-    int col,
-    double value,
-    Colhead*& lastCol,
-    Node*& lastNode
-);
-
-// считать файл и создать узлы; result должен быть nullptr
+// Считать файл и создать узлы; result должен быть nullptr.
 int loadMatrixDirect(
     int rows,
     int cols,
@@ -31,6 +33,5 @@ int loadMatrixDirect(
 
 int saveMatrixToFile(const Matrix* matrix, const char* path);
 
-// удалить матрицу
+// Удалить матрицу.
 void deleteMatrix(Matrix*& matrix);
-
