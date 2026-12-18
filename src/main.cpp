@@ -9,7 +9,7 @@
 // Консольный вывод до подключения интерфейса
 void tempOutput(Matrix *matrix)
 {
-    if (static_cast<long long>(matrix->rows) * matrix->cols > 10000)
+    if (matrix->file != nullptr || static_cast<long long>(matrix->rows) * matrix->cols > 10000)
     {
         std::cout << matrix->rows << " x " << matrix->cols << ", nnz = " << matrix->nonZeroCount << "\n";
         return;

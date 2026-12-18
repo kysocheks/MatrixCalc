@@ -46,8 +46,8 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
 
     Colhead* lastCol = nullptr;
     Node* lastNode = nullptr;
-    Colhead* colA = A->first_col;
-    Colhead* colB = B->first_col;
+    MatrixReader readerA(A);
+    MatrixReader readerB(B);
 
     long long processed = 0;
     long long total = A->nonZeroCount + B->nonZeroCount;
@@ -58,8 +58,26 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
         operation = "[Вычитание]";
     }
 
-    while ((colA != nullptr || colB != nullptr) && code == OK)
+    long long maxCount = static_cast<long long>(A->rows) * A->cols;
+    if (total < maxCount)
     {
+        maxCount = total;
+    }
+    code = prepareStorage(temp, maxCount, A->file != nullptr || B->file != nullptr);
+
+    while (code == OK)
+    {
+        code = readerA.nextPart();
+        if (code == OK)
+        {
+            code = readerB.nextPart();
+        }
+        const Colhead* colA = readerA.column;
+        const Colhead* colB = readerB.column;
+        if (code != OK || (colA == nullptr && colB == nullptr))
+        {
+            break;
+        }
         int currentCol;
         Node* nodeA = nullptr;
         Node* nodeB = nullptr;
@@ -74,13 +92,13 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
 
         if (colA != nullptr && colA->col == currentCol)
         {
-            nodeA = getFirstNode(*A, colA);
-            colA = colA->next;
+            nodeA = getFirstNode(*readerA.data, colA);
+            readerA.column = colA->next;
         }
         if (colB != nullptr && colB->col == currentCol)
         {
-            nodeB = getFirstNode(*B, colB);
-            colB = colB->next;
+            nodeB = getFirstNode(*readerB.data, colB);
+            readerB.column = colB->next;
         }
 
         while ((nodeA != nullptr || nodeB != nullptr) && code == OK)
@@ -91,20 +109,20 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
             {
                 row = nodeA->row;
                 value = nodeA->value;
-                nodeA = getNextNode(*A, nodeA);
+                nodeA = getNextNode(*readerA.data, nodeA);
             }
             else if (nodeA == nullptr || nodeB->row < nodeA->row)
             {
                 row = nodeB->row;
                 value = sign * static_cast<double>(nodeB->value);
-                nodeB = getNextNode(*B, nodeB);
+                nodeB = getNextNode(*readerB.data, nodeB);
             }
             else
             {
                 row = nodeA->row;
                 value = nodeA->value + sign * static_cast<double>(nodeB->value);
-                nodeA = getNextNode(*A, nodeA);
-                nodeB = getNextNode(*B, nodeB);
+                nodeA = getNextNode(*readerA.data, nodeA);
+                nodeB = getNextNode(*readerB.data, nodeB);
                 processed++;
             }
 
@@ -119,6 +137,10 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
         }
     }
 
+    if (code == OK)
+    {
+        code = finishStorage(temp);
+    }
     if (code != OK)
     {
         deleteMatrix(temp);
@@ -144,6 +166,10 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     if (A == nullptr || B == nullptr)
     {
         return INVALID_MATRIX;
+    }
+    if (A->file != nullptr || B->file != nullptr)
+    {
+        return RESOURCES_ERROR;
     }
     if (A->rows < 1 || A->rows > 100000 || A->cols < 1 || A->cols > 100000 ||
         B->rows < 1 || B->rows > 100000 || B->cols < 1 || B->cols > 100000)

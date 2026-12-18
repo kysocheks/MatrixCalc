@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 
 using NodeId = uint32_t;
 constexpr NodeId INVALID_NODE = UINT32_MAX;
@@ -37,6 +38,9 @@ struct Matrix
     NodeBlock** nodeBlocks; // при росте таблицы узлы остаются на месте
     uint32_t nodeBlockCount;
     uint32_t nodeBlockCapacity;
+
+    std::FILE* file = nullptr;
+    long long savedCount = 0; // уже записано во временный файл
 };
 
 struct Entry

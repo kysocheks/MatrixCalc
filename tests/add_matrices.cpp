@@ -207,11 +207,68 @@ static void testFile(const char* path)
     deleteMatrix(result);
 }
 
+static void testFileStorage()
+{
+    MatrixController controller;
+    Matrix* a = nullptr;
+    Matrix* b = nullptr;
+    Matrix* sum = nullptr;
+    Matrix* diff = nullptr;
+    Matrix* empty = nullptr;
+
+    setMatrixMemoryLimit(0);
+    Entry entries[] = {{2, 1, -4}, {0, 0, 2}, {1, 1, 3}};
+    CHECK(controller.buildMatrix(10, 10, 3, entries, 3, a) == OK);
+    CHECK(a->file && a->first_col == nullptr);
+    CHECK(addMatrices(a, a, sum) == OK);
+    CHECK(sum->file && sum->nonZeroCount == 3);
+    CHECK(subtractMatrices(sum, a, diff) == OK);
+    CHECK(diff->file && diff->nonZeroCount == 3);
+    {
+        MatrixReader reader(diff);
+        CHECK(reader.nextPart() == OK);
+        const Colhead* col = reader.column;
+        CHECK(col && col->col == 0 && col->next && col->next->col == 1);
+        const Node* node = getFirstNode(*reader.data, col);
+        CHECK(node && node->row == 0 && node->value == 2);
+        node = getFirstNode(*reader.data, col->next);
+        CHECK(node && node->row == 1 && node->value == 3);
+        node = getNextNode(*reader.data, node);
+        CHECK(node && node->row == 2 && node->value == -4);
+    }
+    CHECK(subtractMatrices(diff, a, empty) == OK);
+    CHECK(empty->nonZeroCount == 0);
+    deleteMatrix(empty);
+    deleteMatrix(sum);
+    deleteMatrix(diff);
+    CHECK(multiplyMatrices(a, a, empty) == RESOURCES_ERROR && !empty);
+    CHECK(controller.generateMatrix(100000, 100000, 600000, b) == OK);
+    CHECK(b->file && b->savedCount == 600000);
+    CHECK(subtractMatrices(b, b, empty) == OK && empty->nonZeroCount == 0);
+    deleteMatrix(empty);
+    deleteMatrix(b);
+    deleteMatrix(a);
+    setMatrixMemoryLimit(defaultMatrixLimit);
+    CHECK(controller.buildMatrix(10, 10, 3, entries, 3, a) == OK);
+    CHECK(a->file == nullptr);
+    setMatrixMemoryLimit(sizeof(NodeBlock));
+    CHECK(addMatrices(a, a, sum) == OK);
+    CHECK(sum->file && sum->nonZeroCount == 3);
+    CHECK(subtractMatrices(sum, a, diff) == OK);
+    CHECK(subtractMatrices(diff, a, empty) == OK && !empty->nonZeroCount);
+    deleteMatrix(empty);
+    deleteMatrix(diff);
+    deleteMatrix(sum);
+    deleteMatrix(a);
+    setMatrixMemoryLimit(defaultMatrixLimit);
+}
+
 int main(int argc, char** argv)
 {
     testEdgeCases();
     testOperations();
     testDifferentMatrices();
+    testFileStorage();
     if (argc == 2)
     {
         testFile(argv[1]);

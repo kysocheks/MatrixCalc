@@ -2,12 +2,96 @@
 #include "error_codes.h"
 #include "../memory_control(4)/memory_control.h"
 
+#include <algorithm>
+#include <memory>
 #include <limits>
 #include <random>
 #include <fstream>
 #include <cmath>
 
 #include "progress.h"
+
+static bool entryBefore(const Entry* a, const Entry* b)
+{
+    if (a->col == b->col)
+    {
+        return a->row < b->row;
+    }
+    return a->col < b->col;
+}
+
+// В файл пишем по порядку. При ручном вводе столбцы могут идти вразнобой.
+static int writeUnsorted(Matrix* matrix, const Entry* entries, int count)
+{
+    std::unique_ptr<int[]> sizes(new (std::nothrow) int[matrix->cols]());
+    if (!sizes)
+    {
+        return MEMORY_ERROR;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        int col = entries[i].col;
+        if (col < 0 || col >= matrix->cols)
+        {
+            return INVALID_SIZE;
+        }
+        sizes[col]++;
+        if (sizes[col] > matrix->rows)
+        {
+            return DUPLICATE_ELEMENT;
+        }
+    }
+
+    int capacity = std::min(count, partSize);
+    std::unique_ptr<const Entry*[]> order(new (std::nothrow) const Entry*[capacity]);
+    if (!order)
+    {
+        return MEMORY_ERROR;
+    }
+
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
+    int first = 0;
+    while (first < matrix->cols)
+    {
+        int end = first;
+        int size = 0;
+        while (end < matrix->cols && size + sizes[end] <= capacity)
+        {
+            size += sizes[end];
+            end++;
+        }
+
+        int used = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (entries[i].col >= first && entries[i].col < end)
+            {
+                order[used++] = &entries[i];
+            }
+        }
+        std::sort(order.get(), order.get() + used, entryBefore);
+        for (int i = 0; i < used; i++)
+        {
+            const Entry& entry = *order[i];
+            if (i > 0 && !entryBefore(order[i - 1], order[i]))
+            {
+                return DUPLICATE_ELEMENT;
+            }
+            if (!std::isfinite(entry.value) || std::fabs(entry.value) > std::numeric_limits<float>::max())
+            {
+                return INVALID_ARGUMENT;
+            }
+            int code = appendElement(matrix, entry.row, entry.col, static_cast<float>(entry.value), lastCol, lastNode);
+            if (code != OK)
+            {
+                return code;
+            }
+        }
+        first = end;
+    }
+    return OK;
+}
 
 int MatrixController::buildMatrix(
     int rows,
@@ -29,9 +113,28 @@ int MatrixController::buildMatrix(
 
     Matrix* matrix = nullptr;
     int code = createMatrix(rows, cols, matrix);
+    if (code == OK)
+    {
+        code = prepareStorage(matrix, count);
+    }
+
+    bool sorted = true;
+    if (code == OK && matrix->file != nullptr)
+    {
+        for (int i = 1; i < count; i++)
+        {
+            if (entryBefore(&entries[i], &entries[i - 1]))
+            {
+                code = writeUnsorted(matrix, entries, static_cast<int>(count));
+                sorted = false;
+                break;
+            }
+        }
+    }
+
     Colhead* lastCol = nullptr;
     Node* lastNode = nullptr;
-    for (long long i = 0; i < count && code == OK; i++)
+    for (long long i = 0; sorted && i < count && code == OK; i++)
     {
         const Entry& entry = entries[i];
         if (entry.row < 0 || entry.row >= rows || entry.col < 0 || entry.col >= cols)
@@ -41,6 +144,10 @@ int MatrixController::buildMatrix(
         else if (!std::isfinite(entry.value) || std::fabs(entry.value) > std::numeric_limits<float>::max())
         {
             code = INVALID_ARGUMENT;
+        }
+        else if (lastCol != nullptr && entry.col == lastCol->col && entry.row == lastNode->row)
+        {
+            code = DUPLICATE_ELEMENT;
         }
         else if (lastCol == nullptr || entry.col > lastCol->col ||
                  (entry.col == lastCol->col && entry.row > lastNode->row))
@@ -53,6 +160,10 @@ int MatrixController::buildMatrix(
         }
     }
 
+    if (code == OK)
+    {
+        code = finishStorage(matrix);
+    }
     if (code != OK)
     {
         deleteMatrix(matrix);
@@ -245,6 +356,13 @@ int MatrixController::generateMatrix(int rows, int cols, long long count, Matrix
         return OK;
     }
 
+    code = prepareStorage(matrix, count);
+    if (code != OK)
+    {
+        deleteMatrix(matrix);
+        return code;
+    }
+
     std::random_device rd;
     std::mt19937_64 gen(rd());
     std::uniform_real_distribution<float> valueDist(-100.0f, 100.0f);
@@ -274,6 +392,10 @@ int MatrixController::generateMatrix(int rows, int cols, long long count, Matrix
         }
     }
 
+    if (code == OK)
+    {
+        code = finishStorage(matrix);
+    }
     if (code != OK)
     {
         deleteMatrix(matrix);

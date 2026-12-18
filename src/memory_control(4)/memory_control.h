@@ -69,3 +69,29 @@ int saveMatrixToFile(const Matrix* matrix, const char* path);
 
 // Удалить матрицу.
 void deleteMatrix(Matrix*& matrix);
+
+constexpr long long defaultMatrixLimit = 10LL * 1024 * 1024 * 1024;
+constexpr int partSize = 4 * NodeBlock::capacity;
+
+// Порог для выбора режима. Буферы чтения и записи выделяются отдельно.
+void setMatrixMemoryLimit(long long bytes);
+int prepareStorage(Matrix* matrix, long long count, bool useFile = false);
+int finishStorage(Matrix* matrix);
+
+// У каждого прохода своя позиция, даже для A + A.
+struct MatrixReader
+{
+    const Matrix* source;
+    const Matrix* data;
+    const Colhead* column;
+    Matrix part = {};
+    long long loaded = 0;
+    std::fpos_t position = {};
+
+    explicit MatrixReader(const Matrix* matrix);
+    ~MatrixReader();
+    MatrixReader(const MatrixReader&) = delete;
+    MatrixReader& operator=(const MatrixReader&) = delete;
+
+    int nextPart();
+};
