@@ -3,20 +3,54 @@
 #include "../main_control(1)/matrix.h"
 #include <fstream>
 
-// Получить адрес узла по его компактному идентификатору.
-Node* getNode(const Matrix& matrix, NodeId id) noexcept;
+inline Node* getNode(const Matrix& matrix, NodeId id) noexcept
+{
+    if (id == INVALID_NODE || matrix.nodeBlocks == nullptr)
+    {
+        return nullptr;
+    }
+    const uint32_t blockIndex = id / NodeBlock::capacity;
+    const uint32_t offset = id % NodeBlock::capacity;
 
-// Получить первый узел столбца.
-Node* getFirstNode(const Matrix& matrix, const Colhead* column) noexcept;
+    if (blockIndex >= matrix.nodeBlockCount)
+    {
+        return nullptr;
+    }
 
-// Получить следующий узел связного списка.
-Node* getNextNode(const Matrix& matrix, const Node* node) noexcept;
+    NodeBlock* block = matrix.nodeBlocks[blockIndex];
+    if (block == nullptr || offset >= block->used)
+    {
+        return nullptr;
+    }
 
-// Получить свободный узел из блока матрицы.
-// id получает NodeId нового узла.
+    return &block->nodes[offset];
+}
+
+inline Node* getFirstNode(const Matrix& matrix, const Colhead* column) noexcept
+{
+    if (column == nullptr)
+    {
+        return nullptr;
+    }
+
+    return getNode(matrix, column->first_el);
+}
+
+inline Node* getNextNode(const Matrix& matrix, const Node* node) noexcept
+{
+    if (node == nullptr)
+    {
+        return nullptr;
+    }
+
+    return getNode(matrix, node->next);
+}
+
 Node* allocateNode(Matrix& matrix, NodeId& id) noexcept;
 
-// Создать и вставить узел.
+// Для упорядоченного вывода. В начале оба указателя равны nullptr.
+int appendElement(Matrix* matrix, int row, int col, float value, Colhead*& lastCol, Node*& lastNode);
+
 int insertElement(Matrix* matrix, int row, int col, double value);
 
 // Создать матрицу без узлов; result должен быть nullptr.

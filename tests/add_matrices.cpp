@@ -1,7 +1,3 @@
-// Сборка из корня проекта в Developer PowerShell для VS (x64)
-// cl /std:c++20 /utf-8 /EHsc /O2 tests/add_matrices.cpp (Get-ChildItem src/*/*.cpp).FullName /Fe:add_test.exe
-// .\add_test.exe                    проверка A + B
-// .\add_test.exe files/export_10k.txt   дополнительно замер A + A из файла
 #include "../src/main_control(1)/error_codes.h"
 #include "../src/main_control(1)/matrix_controller.h"
 #include "../src/matrix_operations/matrix_operations.h"
@@ -14,6 +10,8 @@
 #include <limits>
 #include <random>
 #include <vector>
+
+static_assert(sizeof(Node) == 12);
 
 // Проверки должны выполняться и в Release.
 #define CHECK(expr) do { if (!(expr)) { \
@@ -45,37 +43,34 @@ static void testEdgeCases()
     CHECK(result->first_col == nullptr && result->nonZeroCount == 0);
     deleteMatrix(result);
 
-    Colhead* lastColA = nullptr;
-    Node* lastNodeA = nullptr;
-    Colhead* lastColB = nullptr;
-    Node* lastNodeB = nullptr;
-    CHECK(insertElement(a, 1, 2, 3, lastColA, lastNodeA) == OK);
-    CHECK(insertElement(b, 1, 2, -3, lastColB, lastNodeB) == OK);
+    CHECK(insertElement(a, 1, 2, 3) == OK);
+    CHECK(insertElement(b, 1, 2, -3) == OK);
     CHECK(addMatrices(a, b, result) == OK);
     CHECK(result->first_col == nullptr && result->nonZeroCount == 0);
     deleteMatrix(result);
 
     // Весь столбец 2 исчезает, а в столбце 5 обнуляется только первая строка.
-    CHECK(insertElement(a, 0, 0, 1.5, lastColA, lastNodeA) == OK);
-    CHECK(insertElement(a, 0, 5, 2, lastColA, lastNodeA) == OK);
-    CHECK(insertElement(b, 0, 5, -2, lastColB, lastNodeB) == OK);
-    CHECK(insertElement(b, 9, 5, -4, lastColB, lastNodeB) == OK);
-    CHECK(insertElement(b, 3, 11, 6, lastColB, lastNodeB) == OK);
+    CHECK(insertElement(a, 0, 0, 1.5) == OK);
+    CHECK(insertElement(a, 0, 5, 2) == OK);
+    CHECK(insertElement(b, 0, 5, -2) == OK);
+    CHECK(insertElement(b, 9, 5, -4) == OK);
+    CHECK(insertElement(b, 3, 11, 6) == OK);
     CHECK(addMatrices(a, b, result) == OK);
     CHECK(result->rows == 10 && result->cols == 12 && result->nonZeroCount == 3);
     const Colhead* col = result->first_col;
     for (Entry expected : {Entry{0, 0, 1.5}, Entry{9, 5, -4}, Entry{3, 11, 6}})
     {
-        CHECK(col && col->col == expected.col && col->first_el);
-        CHECK(col->first_el->row == expected.row && col->first_el->value == expected.value);
-        CHECK(col->first_el->next == nullptr);
+        CHECK(col && col->col == expected.col);
+        const Node* first = getFirstNode(*result, col);
+        CHECK(first && first->row == expected.row && first->value == expected.value);
+        CHECK(first->next == INVALID_NODE);
         col = col->next;
     }
     CHECK(col == nullptr);
     deleteMatrix(result);
 
     // Переполнение после уже записанных столбцов не должно оставить частичный результат.
-    CHECK(insertElement(a, 9, 11, std::numeric_limits<float>::max(), lastColA, lastNodeA) == OK);
+    CHECK(insertElement(a, 9, 11, std::numeric_limits<float>::max()) == OK);
     CHECK(addMatrices(a, a, result) == NUMERIC_ERROR && result == nullptr);
     CHECK(addMatrices(nullptr, b, result) == INVALID_MATRIX && result == nullptr);
     Matrix* occupied = a;
@@ -87,6 +82,52 @@ static void testEdgeCases()
     deleteMatrix(b);
 }
 
+static void testOperations()
+{
+    Matrix* a = nullptr;
+    Matrix* b = nullptr;
+    Matrix* result = nullptr;
+    CHECK(createMatrix(4, 4, a) == OK);
+    CHECK(createMatrix(4, 4, b) == OK);
+    CHECK(insertElement(a, 0, 1, 2) == OK);
+    CHECK(insertElement(a, 3, 1, 5) == OK);
+    CHECK(insertElement(a, 1, 1, 3) == OK);
+    CHECK(insertElement(a, 1, 1, 9) == DUPLICATE_ELEMENT);
+    CHECK(insertElement(b, 1, 1, 3) == OK);
+    CHECK(insertElement(b, 1, 2, -2) == OK);
+
+    CHECK(subtractMatrices(a, b, result) == OK);
+    CHECK(result->nonZeroCount == 3);
+    const Colhead* col = result->first_col;
+    CHECK(col && col->col == 1);
+    const Node* node = getFirstNode(*result, col);
+    CHECK(node && node->row == 0 && node->value == 2);
+    node = getNextNode(*result, node);
+    CHECK(node && node->row == 3 && node->value == 5);
+    col = col->next;
+    CHECK(col && col->col == 2);
+    node = getFirstNode(*result, col);
+    CHECK(node && node->row == 1 && node->value == 2);
+    deleteMatrix(result);
+
+    CHECK(multiplyMatrices(a, b, result) == OK);
+    CHECK(result->nonZeroCount == 6);
+    col = result->first_col;
+    for (int factor : {3, -2})
+    {
+        node = getFirstNode(*result, col);
+        CHECK(node && node->row == 0 && node->value == 2 * factor);
+        node = getNextNode(*result, node);
+        CHECK(node && node->row == 1 && node->value == 3 * factor);
+        node = getNextNode(*result, node);
+        CHECK(node && node->row == 3 && node->value == 5 * factor);
+        col = col->next;
+    }
+    deleteMatrix(result);
+    deleteMatrix(a);
+    deleteMatrix(b);
+}
+
 static void testDifferentMatrices()
 {
     constexpr int size = 1000;
@@ -94,10 +135,6 @@ static void testDifferentMatrices()
     Matrix* b = nullptr;
     CHECK(createMatrix(size, size, a) == OK);
     CHECK(createMatrix(size, size, b) == OK);
-    Colhead* lastColA = nullptr;
-    Node* lastNodeA = nullptr;
-    Colhead* lastColB = nullptr;
-    Node* lastNodeB = nullptr;
     std::vector<float> expected(size * size);
     std::mt19937 rng(42);
     // По 100 000 элементов. Обратный порядок ускоряет подготовку через insertElement.
@@ -107,9 +144,13 @@ static void testDifferentMatrices()
         {
             int rowA = base + static_cast<int>(rng() % 10);
             int rowB = base + static_cast<int>(rng() % 10);
-            float valueB = col % 2 == 0 ? -1.5f : 2.0f;
-            CHECK(insertElement(a, rowA, col, 1.5f, lastColA, lastNodeA) == OK);
-            CHECK(insertElement(b, rowB, col, valueB, lastColB, lastNodeB) == OK);
+            float valueB = 2.0f;
+            if (col % 2 == 0)
+            {
+                valueB = -1.5f;
+            }
+            CHECK(insertElement(a, rowA, col, 1.5f) == OK);
+            CHECK(insertElement(b, rowB, col, valueB) == OK);
             expected[col * size + rowA] += 1.5f;
             expected[col * size + rowB] += valueB;
         }
@@ -122,15 +163,15 @@ static void testDifferentMatrices()
     const Colhead* column = result->first_col;
     for (int col = 0; col < size; ++col)
     {
-        CHECK(column && column->col == col && column->first_el);
-        const Node* node = column->first_el;
+        CHECK(column && column->col == col);
+        const Node* node = getFirstNode(*result, column);
         for (int row = 0; row < size; ++row)
         {
             float value = expected[col * size + row];
             if (value != 0.0f)
             {
                 CHECK(node && node->row == row && node->value == value);
-                node = node->next;
+                node = getNextNode(*result, node);
                 ++count;
             }
         }
@@ -152,11 +193,11 @@ static void testFile(const char* path)
     for (const Colhead* src = a->first_col; src; src = src->next)
     {
         CHECK(col && col != src && col->col == src->col);
-        const Node* node = col->first_el;
-        for (const Node* item = src->first_el; item; item = item->next)
+        const Node* node = getFirstNode(*result, col);
+        for (const Node* item = getFirstNode(*a, src); item; item = getNextNode(*a, item))
         {
             CHECK(node && node != item && node->row == item->row && node->value == 2 * item->value);
-            node = node->next;
+            node = getNextNode(*result, node);
         }
         CHECK(node == nullptr);
         col = col->next;
@@ -169,6 +210,7 @@ static void testFile(const char* path)
 int main(int argc, char** argv)
 {
     testEdgeCases();
+    testOperations();
     testDifferentMatrices();
     if (argc == 2)
     {

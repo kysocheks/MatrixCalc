@@ -2,56 +2,46 @@
 
 #include <cstdint>
 
-// Идентификатор узла внутри общего пула матрицы
 using NodeId = uint32_t;
-// Специальное значение - следующего узла нет
 constexpr NodeId INVALID_NODE = UINT32_MAX;
 
-// Ненулевой элемент матрицы.
 struct Node
 {
-    int row;         // номер строки
-    float value;     // значение элемента
-    NodeId next;     // идентификатор следующего узла
+    int row;
+    float value;
+    NodeId next; // номер следующего узла в этой матрице
 };
 
-// Ненулевой столбец.
 struct Colhead
 {
-    int col;         // номер столбца
-    NodeId first_el; // идентификатор первого ненулевого элемента
-    Colhead* next;   // следующий ненулевой столбец
+    int col;
+    NodeId first_el;
+    Colhead* next;
 };
 
-// Блок узлов.
-// Блоки физически выделяются отдельно, поэтому их адреса не меняются.
 struct NodeBlock
 {
-    static constexpr uint32_t capacity = 65536; // 2**16
+    static constexpr uint32_t capacity = 65536;
 
-    uint32_t used;   // сколько узлов уже занято в блоке
-    Node nodes[capacity]; // ноды
+    uint32_t used;
+    Node nodes[capacity];
 };
 
-// Матрица.
 struct Matrix
 {
-    int rows;                  // кол-во строк
-    int cols;                  // кол-во столбцов
-    long long nonZeroCount;    // кол-во ненулевых элементов
-    Colhead* first_col;        // первый ненулевой столбец
+    int rows;
+    int cols;
+    long long nonZeroCount;
+    Colhead* first_col;
 
-    // Таблица физических блоков
-    // NodeId -> blockIndex + offset внутри этого блока
-    NodeBlock** nodeBlocks; // указатели на блоки (массив)
-    uint32_t nodeBlockCount; // кол-во созданных блоков
-    uint32_t nodeBlockCapacity; // размер массива nodeblocks
+    NodeBlock** nodeBlocks; // при росте таблицы узлы остаются на месте
+    uint32_t nodeBlockCount;
+    uint32_t nodeBlockCapacity;
 };
 
-// Временное представление матрицы.
 struct Entry
 {
-    int row;      // строка
-    int col;      // столбец
-    double value; // значение
+    int row;
+    int col;
+    double value;
 };

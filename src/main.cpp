@@ -9,6 +9,11 @@
 // Консольный вывод до подключения интерфейса
 void tempOutput(Matrix *matrix)
 {
+    if (static_cast<long long>(matrix->rows) * matrix->cols > 10000)
+    {
+        std::cout << matrix->rows << " x " << matrix->cols << ", nnz = " << matrix->nonZeroCount << "\n";
+        return;
+    }
     std::cout << std::fixed << std::setprecision(1);
     for (int row = 0; row < matrix->rows; row++)
     {
@@ -45,7 +50,6 @@ void tempOutput(Matrix *matrix)
     }
 }
 
-
 int main()
 {
     MatrixController controller;
@@ -53,42 +57,24 @@ int main()
     Matrix* sumResult = nullptr;
 
     int result = controller.loadMatrixFromFile("files/test.txt", matrix);
-    //int result = controller.generateMatrix(10,10,10,matrix);
 
     if (result == OK)
     {
         tempOutput(matrix);
-
-        int sumCode = addMatrices(matrix, matrix, sumResult);
-
-        if (sumCode == OK)
-        {
-            std::cout << "result: \n";
-            tempOutput(sumResult);
-        }
-        else
-        {
-            std::cout << "error code: " << sumCode << "\n";
-        }
-
-        int exportCode = saveMatrixToFile(sumResult, "files/export.txt");
-
-        if (exportCode == OK)
-        {
-            std::cout << "\nMatrix saved successfully\n";
-        }
-        else
-        {
-            std::cout << "Export error: " << exportCode << "\n";
-        }
+        result = addMatrices(matrix, matrix, sumResult);
     }
-    else
+    if (result == OK)
     {
-        std::cout << "generate error code: " << result << "\n";
+        std::cout << "result:\n";
+        tempOutput(sumResult);
+        result = saveMatrixToFile(sumResult, "files/export.txt");
+    }
+    if (result != OK)
+    {
+        std::cout << "error code: " << result << "\n";
     }
 
     deleteMatrix(matrix);
     deleteMatrix(sumResult);
-
-    return 0;
+    return result;
 }
