@@ -2,230 +2,28 @@
 #include "../main_control(1)/error_codes.h"
 #include "../memory_control(4)/memory_control.h"
 
-#include <iostream>
-#include <cmath>
-#include <algorithm>
-#include <new>
-
-// временно
 #include "../main_control(1)/progress.h"
 
-int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
+#include <cmath>
+#include <new>
+#include <limits>
+
+static int appendResult(Matrix* matrix, int row, int col, double value, Colhead*& lastCol, Node*& lastNode)
 {
-    int code = OK;
-    Matrix* temp = nullptr;
-
-    // Проверка входных данных
-    if (A == nullptr || B == nullptr)
+    if (!std::isfinite(value) || std::fabs(value) > std::numeric_limits<float>::max())
     {
-        code = INVALID_MATRIX;
-    }
-    else if (A->rows != B->rows || A->cols != B->cols)
-    {
-        code = SIZE_MISMATCH;
-    }
-    else if (result != nullptr)
-    {
-        code = INVALID_ARGUMENT;
-    }
-    else
-    {
-        std::cout << "[Сложение] Начало..." << std::endl;
-
-        // Создание результирующей матрицы
-        code = createMatrix(A->rows, A->cols, temp);
-
-        if (code == OK)
-        {
-            /*
-             * Сначала определяем точное количество
-             * непустых столбцов, которые будут обработаны.
-             */
-            long long totalCols = 0;
-
-            Colhead* tempA = A->first_col;
-            Colhead* tempB = B->first_col;
-
-            while (tempA != nullptr || tempB != nullptr)
-            {
-                totalCols++;
-
-                if (tempB == nullptr ||
-                    (tempA != nullptr && tempA->col < tempB->col))
-                {
-                    tempA = tempA->next;
-                }
-                else if (tempA == nullptr ||
-                         (tempB != nullptr && tempB->col < tempA->col))
-                {
-                    tempB = tempB->next;
-                }
-                else
-                {
-                    // Столбец есть и в A, и в B
-                    tempA = tempA->next;
-                    tempB = tempB->next;
-                }
-            }
-
-            std::cout << "[Сложение] Непустых столбцов: "
-                      << totalCols << std::endl;
-
-            Colhead* colA = A->first_col;
-            Colhead* colB = B->first_col;
-
-            long long processedCols = 0;
-
-            // Обновляем прогресс примерно 100 раз
-            long long progressStep =
-                std::max(1LL, totalCols / 100);
-
-            while ((colA != nullptr || colB != nullptr) &&
-                   code == OK)
-            {
-                int currentCol;
-                Node* nodeA = nullptr;
-                Node* nodeB = nullptr;
-
-                // Выбираем текущий столбец
-                if (colB == nullptr ||
-                    (colA != nullptr && colA->col < colB->col))
-                {
-                    // Столбец есть только в A
-                    currentCol = colA->col;
-                    nodeA = colA->first_el;
-
-                    colA = colA->next;
-                }
-                else if (colA == nullptr ||
-                         (colB != nullptr && colB->col < colA->col))
-                {
-                    // Столбец есть только в B
-                    currentCol = colB->col;
-                    nodeB = colB->first_el;
-
-                    colB = colB->next;
-                }
-                else
-                {
-                    // Столбец есть и в A, и в B
-                    currentCol = colA->col;
-
-                    nodeA = colA->first_el;
-                    nodeB = colB->first_el;
-
-                    colA = colA->next;
-                    colB = colB->next;
-                }
-
-                // Обрабатываем элементы выбранного столбца
-                while ((nodeA != nullptr || nodeB != nullptr) &&
-                       code == OK)
-                {
-                    int currentRow;
-                    double sum;
-
-                    if (nodeA == nullptr)
-                    {
-                        // Элемент есть только в B
-                        currentRow = nodeB->row;
-                        sum = nodeB->value;
-
-                        nodeB = nodeB->next;
-                    }
-                    else if (nodeB == nullptr)
-                    {
-                        // Элемент есть только в A
-                        currentRow = nodeA->row;
-                        sum = nodeA->value;
-
-                        nodeA = nodeA->next;
-                    }
-                    else if (nodeA->row < nodeB->row)
-                    {
-                        // Элемент есть только в A
-                        currentRow = nodeA->row;
-                        sum = nodeA->value;
-
-                        nodeA = nodeA->next;
-                    }
-                    else if (nodeB->row < nodeA->row)
-                    {
-                        // Элемент есть только в B
-                        currentRow = nodeB->row;
-                        sum = nodeB->value;
-
-                        nodeB = nodeB->next;
-                    }
-                    else
-                    {
-                        // Элемент есть и в A, и в B
-                        currentRow = nodeA->row;
-                        sum = nodeA->value + nodeB->value;
-
-                        nodeA = nodeA->next;
-                        nodeB = nodeB->next;
-                    }
-
-                    // Нулевые элементы в разреженной матрице не храним
-                    if (!std::isfinite(sum))
-                    {
-                        code = NUMERIC_ERROR;
-                    }
-                    else if (sum != 0.0)
-                    {
-                        code = insertElement(
-                            temp,
-                            currentRow,
-                            currentCol,
-                            sum
-                        );
-                    }
-                }
-
-                // Текущий столбец полностью обработан
-                processedCols++;
-
-                if (processedCols % progressStep == 0 ||
-                    processedCols == totalCols)
-                {
-                    printProgress(
-                        "[Сложение]",
-                        processedCols,
-                        totalCols
-                    );
-                }
-            }
-
-            // Переход на новую строку после прогресса
-            if (totalCols > 0)
-            {
-                std::cout << std::endl;
-            }
-        }
+        return NUMERIC_ERROR;
     }
 
-    // Если произошла ошибка — удаляем частично созданную матрицу
-    if (code != OK)
+    float number = static_cast<float>(value);
+    if (number == 0.0f)
     {
-        deleteMatrix(temp);
-
-        std::cout << "[Сложение] Ошибка. Код: "
-                  << code
-                  << std::endl;
+        return OK;
     }
-    else
-    {
-        result = temp;
-        std::cout << "[Сложение] Завершено."
-                  << std::endl;
-    }
-
-    return code;
+    return appendElement(matrix, row, col, number, lastCol, lastNode);
 }
 
-
-int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
+static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, int sign)
 {
     if (A == nullptr || B == nullptr)
     {
@@ -245,91 +43,82 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     {
         return code;
     }
-   
+
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
     Colhead* colA = A->first_col;
     Colhead* colB = B->first_col;
+
+    long long processed = 0;
+    long long total = A->nonZeroCount + B->nonZeroCount;
+    long long nextProgress = 1000000;
+    const char* operation = "[Сложение]";
+    if (sign < 0)
+    {
+        operation = "[Вычитание]";
+    }
 
     while ((colA != nullptr || colB != nullptr) && code == OK)
     {
         int currentCol;
         Node* nodeA = nullptr;
         Node* nodeB = nullptr;
-        // если столбец в A меньше чем в B, то берем столбец из A, иначе из B, если они равны, то берем оба
         if (colB == nullptr || (colA != nullptr && colA->col < colB->col))
         {
             currentCol = colA->col;
-            nodeA = colA->first_el;
-            colA = colA->next;
-        }
-        else if (colA == nullptr || colB->col < colA->col)
-        {
-            currentCol = colB->col;
-            nodeB = colB->first_el;
-            colB = colB->next;
         }
         else
         {
-            currentCol = colA->col;
-            nodeA = colA->first_el;
-            nodeB = colB->first_el;
-            colA = colA->next;
-            colB = colB->next;
+            currentCol = colB->col;
+        }
 
+        if (colA != nullptr && colA->col == currentCol)
+        {
+            nodeA = getFirstNode(*A, colA);
+            colA = colA->next;
+        }
+        if (colB != nullptr && colB->col == currentCol)
+        {
+            nodeB = getFirstNode(*B, colB);
+            colB = colB->next;
         }
 
         while ((nodeA != nullptr || nodeB != nullptr) && code == OK)
         {
-            int currentRow;
-            double difference;
-
-            if (nodeA == nullptr)
+            int row;
+            double value;
+            if (nodeB == nullptr || (nodeA != nullptr && nodeA->row < nodeB->row))
             {
-                currentRow = nodeB->row;
-                difference = -nodeB->value;
-                nodeB = nodeB->next;
+                row = nodeA->row;
+                value = nodeA->value;
+                nodeA = getNextNode(*A, nodeA);
             }
-            else if (nodeB == nullptr)
+            else if (nodeA == nullptr || nodeB->row < nodeA->row)
             {
-                currentRow = nodeA->row;
-                difference = nodeA->value;
-                nodeA = nodeA->next;
-            }
-            else if (nodeA->row < nodeB->row)
-            {
-                currentRow = nodeA->row;
-                difference = nodeA->value;
-                nodeA = nodeA->next;
-            }
-            else if (nodeB->row < nodeA->row)
-            {
-                currentRow = nodeB->row;
-                difference = -nodeB->value;
-                nodeB = nodeB->next;
+                row = nodeB->row;
+                value = sign * static_cast<double>(nodeB->value);
+                nodeB = getNextNode(*B, nodeB);
             }
             else
             {
-                currentRow = nodeA->row;
-                difference = nodeA->value - nodeB->value;
-
-                nodeA = nodeA->next;
-                nodeB = nodeB->next;
+                row = nodeA->row;
+                value = nodeA->value + sign * static_cast<double>(nodeB->value);
+                nodeA = getNextNode(*A, nodeA);
+                nodeB = getNextNode(*B, nodeB);
+                processed++;
             }
 
-            if (!std::isfinite(difference))
-            {
-                code = NUMERIC_ERROR;
-            }
-            else if (difference != 0.0)
-            {
-             
-                code = insertElement(temp, currentRow, currentCol, difference);
-            }
-
-
-           
+            processed++;
+            code = appendResult(temp, row, currentCol, value, lastCol, lastNode);
         }
 
+        if (code == OK && total >= 1000000 && (processed >= nextProgress || processed == total))
+        {
+            printProgress(operation, processed, total);
+            nextProgress = processed + 1000000;
+        }
     }
+
     if (code != OK)
     {
         deleteMatrix(temp);
@@ -338,6 +127,16 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     result = temp;
 
     return OK;
+}
+
+int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
+{
+    return combineMatrices(A, B, result, 1);
+}
+
+int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
+{
+    return combineMatrices(A, B, result, -1);
 }
 
 int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
@@ -367,11 +166,10 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         return code;
     }
 
-    double* sums = new (std::nothrow) double[A->rows]; // массив для хранения сумм
+    double* sums = new (std::nothrow) double[A->rows]();
 
-    Colhead** columnIndex = new (std::nothrow) Colhead * [A->cols]; // временный список указателей на ненулевые столбцы
+    Colhead** columnIndex = new (std::nothrow) Colhead*[A->cols];
 
-    // ПРОВЕРКА
     if (sums == nullptr || columnIndex == nullptr)
     {
         delete[] sums;
@@ -380,15 +178,12 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         return MEMORY_ERROR;
     }
 
-    // мб проверка какая-то созданных массивов нужна?
-
-    // инициализируем массив
     for (int i = 0; i < A->cols; i++)
     {
         columnIndex[i] = nullptr;
     }
 
-    // проходимся по столбцам матрицы A и добавляем ссылки первые эл-ты в список временный
+    // Для B[k, j] нужен столбец k матрицы A.
     Colhead* columnA = A->first_col;
 
     while (columnA != nullptr && code == OK)
@@ -404,8 +199,8 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         columnA = columnA->next;
     }
 
-
-    // Проходимся по столбцам матрицы B
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
 
     Colhead* columnB = B->first_col;
 
@@ -415,21 +210,14 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
         {
             code = INVALID_ARGUMENT;
         }
-        // обнуляем суммы перед обходом нового столбца
-        for (int i = 0; i < A->rows; i++)
-        {
-            sums[i] = 0;
-        }
+        int firstRow = A->rows;
+        int lastRow = -1;
+        Node* nodeB = getNode(*B, columnB->first_el);
 
-
-        // проходка по столбцу
-        Node* nodeB = columnB->first_el;
-
-        // горизонатальный цикл (охватывает все столбцы)
         while (nodeB != nullptr && code == OK)
         {
-            int k = nodeB->row;  // номер строки
-            double v = nodeB->value; // значение элемента
+            int k = nodeB->row;
+            double v = nodeB->value;
 
             Colhead* currentColumnA = nullptr;
             if (k < 0 || k >= A->cols)
@@ -438,12 +226,16 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
             }
             else
             {
-                currentColumnA = columnIndex[k]; // сразу получаем ссылку на нужный столбец
+                currentColumnA = columnIndex[k];
             }
 
             if (currentColumnA != nullptr)
             {
-                Node* nodeA = currentColumnA->first_el;
+                Node* nodeA = getFirstNode(*A, currentColumnA);
+                if (nodeA != nullptr && nodeA->row < firstRow)
+                {
+                    firstRow = nodeA->row;
+                }
 
                 while (nodeA != nullptr && code == OK)
                 {
@@ -455,9 +247,12 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                     }
                     else
                     {
+                        if (i > lastRow)
+                        {
+                            lastRow = i;
+                        }
                         double term = nodeA->value * v;
 
-                        // проверка получившегося произведения на корректность
                         if (!std::isfinite(term))
                         {
                             code = NUMERIC_ERROR;
@@ -466,7 +261,6 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                         {
                             sums[i] += term;
 
-                            // проверка получившейся суммы на корректность
                             if (!std::isfinite(sums[i]))
                             {
                                 code = NUMERIC_ERROR;
@@ -474,25 +268,21 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
                         }
                     }
 
-                    nodeA = nodeA->next;
+                    nodeA = getNextNode(*A, nodeA);
                 }
             }
 
-            nodeB = nodeB->next;
+            nodeB = getNextNode(*B, nodeB);
         }
 
-        // Записываем полученный столбец результата
-        for (int i = 0; i < A->rows && code == OK; i++)
+        // Обнуляем только строки, которые могли попасть в результат.
+        for (int i = firstRow; i <= lastRow && code == OK; i++)
         {
-            if (sums[i] != 0)
-            {
-                code = insertElement(temp, i, columnB->col, sums[i]);
-
-            }
+            code = appendResult(temp, i, columnB->col, sums[i], lastCol, lastNode);
+            sums[i] = 0;
         }
 
         columnB = columnB->next;
-
     }
 
     delete[] columnIndex;
@@ -506,4 +296,3 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     result = temp;
     return OK;
 }
-

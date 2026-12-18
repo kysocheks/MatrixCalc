@@ -1,35 +1,47 @@
 #pragma once
 
-// основные структуры матрицы
-// ненулевой элемент матрицы
+#include <cstdint>
+
+using NodeId = uint32_t;
+constexpr NodeId INVALID_NODE = UINT32_MAX;
+
 struct Node
 {
-    int row;    // номер строки
-    double value;// значение элемента
-    Node* next; // указатель на след. ненулевой элемент столбца
+    int row;
+    float value;
+    NodeId next; // номер следующего узла в этой матрице
 };
 
-// ненулевой столбец
 struct Colhead
 {
-    int col;        // номер столбца
-    Node* first_el; // указатель на первый ненулевой эл. столбца
-    Colhead* next;  // указатель на следующий ненулевой столбец
+    int col;
+    NodeId first_el;
+    Colhead* next;
 };
 
-// матрица
+struct NodeBlock
+{
+    static constexpr uint32_t capacity = 65536;
+
+    uint32_t used;
+    Node nodes[capacity];
+};
+
 struct Matrix
 {
-    int rows;               // кол-во строк
-    int cols;               // кол-во столбцов
-    long long nonZeroCount; // кол-во ненулевых эл. матрицы
-    Colhead* first_col;     // указатель на первый ненулевой столбец матрицы
+    int rows;
+    int cols;
+    long long nonZeroCount;
+    Colhead* first_col;
+
+    NodeBlock** nodeBlocks; // при росте таблицы узлы остаются на месте
+    uint32_t nodeBlockCount;
+    uint32_t nodeBlockCapacity;
 };
 
-// временное представление матрицы
 struct Entry
 {
-    int row;     // строка
-    int col;     // столбец
-    double value;//значение
+    int row;
+    int col;
+    double value;
 };

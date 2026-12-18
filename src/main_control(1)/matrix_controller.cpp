@@ -2,16 +2,12 @@
 #include "error_codes.h"
 #include "../memory_control(4)/memory_control.h"
 
-#include <iostream>
+#include <limits>
 #include <random>
 #include <fstream>
+#include <cmath>
 
-// временно
 #include "progress.h"
-
-// эти функции уже вызываются интерфейсом, которому я бы не доверял
-// мало ли что пользователь введет и интерфейс это пропустит
-// здесь ведутся все проверки
 
 int MatrixController::buildMatrix(
     int rows,
@@ -22,149 +18,41 @@ int MatrixController::buildMatrix(
     Matrix*& result
 )
 {
-    int code = OK; // по умолчанию у нас все шикарно ваще
-    if (result != nullptr)
+    if (result != nullptr || (count > 0 && entries == nullptr))
     {
         return INVALID_ARGUMENT;
     }
-    Matrix* matrix = nullptr;
-
-    // Максимально возможное количество элементов
-    long long total = static_cast<long long>(rows) * cols/10;
-    if (expected != count || count < 0 || count > total)
-    {
-        code = INVALID_SIZE; // оставить эту или добавить новую?
-    }
-    // границы матрицы
-    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
-    {
-        code = INVALID_SIZE;
-    }
-    else if (count > 0 && entries == nullptr)
-    {
-        code = INVALID_ARGUMENT;
-    }
-    else
-    {
-        // создаем пустую матрицу в блоке хранения
-        int createCode = createMatrix(rows, cols, matrix);
-        if (createCode != OK)   // ошибка create
-        {
-            code = createCode;
-        }
-        else
-        {
-            // смотрим entries, заполняем матрицу
-            long long i = 0;
-            while (i<count && code == OK) // вставляем только пока все без ошибок
-            {
-                if (entries[i].col < 0 || entries[i].col >= matrix->cols ||
-                    entries[i].row < 0 || entries[i].row >= matrix->rows)
-                {
-                    code = INVALID_SIZE; // наверное стоит другой написать, новый на индексы
-                }
-                else
-                {
-                    int insertCode = insertElement(
-                        matrix,
-                        entries[i].row,
-                        entries[i].col,
-                        entries[i].value
-                    );
-                    // ошибка insert
-                    if (insertCode != OK)
-                    {
-                        code = insertCode;
-                    }
-                    i++;
-                }
-            }
-        }
-    }
-
-    // если произошла ошибка во время создания -> удалить матрицу
-    if (code != OK)
-    {
-        deleteMatrix(matrix);
-    }
-    else
-    {
-        result = matrix;
-    }
-
-    return code;
-}
-
-
-int MatrixController::generateMatrix(
-        int rows,
-        int cols,
-        long long count,
-        Matrix*& result
-)
-{
-    int code = OK;
-    if (result != nullptr)
-    {
-        return INVALID_ARGUMENT;
-    }
-    Matrix* matrix = nullptr;
-
-    // чтобы переполнения int не было перевод rows в long long перед работой
-    long long total = static_cast<long long>(rows) * cols / 10;
-    if (count < 0 || count > total)
+    if (expected != count || count < 0 || count > static_cast<long long>(rows) * cols / 10)
     {
         return INVALID_SIZE;
     }
-    // границы матрицы
-    else if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000)
+
+    Matrix* matrix = nullptr;
+    int code = createMatrix(rows, cols, matrix);
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
+    for (long long i = 0; i < count && code == OK; i++)
     {
-        code = INVALID_SIZE;
-    }
-    else
-    {
-        int createCode = createMatrix(rows, cols, matrix);
-        // проверка на ошибку выделения памяти
-        if (createCode != OK)
+        const Entry& entry = entries[i];
+        if (entry.row < 0 || entry.row >= rows || entry.col < 0 || entry.col >= cols)
         {
-            code = createCode;
+            code = INVALID_SIZE;
+        }
+        else if (!std::isfinite(entry.value) || std::fabs(entry.value) > std::numeric_limits<float>::max())
+        {
+            code = INVALID_ARGUMENT;
+        }
+        else if (lastCol == nullptr || entry.col > lastCol->col ||
+                 (entry.col == lastCol->col && entry.row > lastNode->row))
+        {
+            code = appendElement(matrix, entry.row, entry.col, static_cast<float>(entry.value), lastCol, lastNode);
         }
         else
         {
-            //генерация...
-            std::random_device rd; // источник случайности
-            std::mt19937 gen(rd());// инициализация генератора
-
-            std::uniform_int_distribution<int> rowDist(0, rows - 1);
-            std::uniform_int_distribution<int> colDist(0, cols - 1);
-            std::uniform_real_distribution<double> valueDist(
-                -100.0,
-                100.0 // !!!пока не понял как весь диапазон можно задать!!!
-            );
-
-            long long already_generated = 0;
-            // заполнение
-            while (already_generated < count && code == OK)
-            {
-                int row = rowDist(gen);
-                int col = colDist(gen);
-                double value = valueDist(gen);
-
-                if (value == 0.0)
-                {
-                    continue;
-                }
-
-                int insertCode = insertElement(matrix, row, col, value);
-                // + временный вывод прогресса
-                if (insertCode == OK) {already_generated++;printProgress("[Генерация]",already_generated,count);}
-                else if (insertCode == DUPLICATE_ELEMENT) {} // это нормально
-                else {code = insertCode;}    // какая либо другая ошибка
-            }
+            code = insertElement(matrix, entry.row, entry.col, entry.value);
         }
     }
 
-    // если произошла ошибка во время создания -> удалить матрицу
     if (code != OK)
     {
         deleteMatrix(matrix);
@@ -176,61 +64,223 @@ int MatrixController::generateMatrix(
     return code;
 }
 
-
-
-int MatrixController::loadMatrixFromFile(
-    const std::string& filename,
-    Matrix*& result
-)
+int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& result)
 {
-    int code = OK;
     if (result != nullptr)
     {
         return INVALID_ARGUMENT;
     }
 
-    std::ifstream file;
-    // открываем
-    file.open(filename);
+    std::ifstream file(filename, std::ios::binary);
     if (!file.is_open())
     {
-        code = IMPORT_ERROR;
+        return IMPORT_ERROR;
+    }
+
+    int rows, cols;
+    long long expected;
+    if (!(file >> rows >> cols >> expected))
+    {
+        return INVALID_FILETYPE;
+    }
+
+    // Результат операции может содержать больше 10% ненулевых элементов.
+    if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000 ||
+        expected < 0 || expected > static_cast<long long>(rows) * cols)
+    {
+        return INVALID_SIZE;
+    }
+    // После заголовка столбцы начинаются с новой строки.
+    char ch;
+    while (file.get(ch) && ch != '\n')
+    {
+        if (ch != ' ' && ch != '\t' && ch != '\r')
+        {
+            return INVALID_FILETYPE;
+        }
+    }
+    return loadMatrixDirect(rows, cols, expected, file, result);
+}
+
+// Случайная дробь для выбора позиции
+static double randomOpen01(std::mt19937_64& gen)
+{
+    unsigned long long value = 0;
+    while (value == 0)
+    {
+        value = gen() >> 11;
+    }
+
+    // 53 бита: исключаем ноль и не достигаем единицы
+    return static_cast<double>(value) / 9007199254740992.0;
+}
+
+// Пропускаем gap пустых позиций перед следующим элементом.
+// N - оставшиеся позиции, n - оставшиеся элементы, index - текущая позиция.
+static void generateNextPosition(
+    long long& N,
+    long long& n,
+    long long& index,
+    std::mt19937_64& gen
+)
+{
+    long long gap = 0;
+    if (n == 1)
+    {
+        gap = static_cast<long long>(N * randomOpen01(gen));
+
+        if (gap >= N)
+        {
+            gap = N - 1;
+        }
+    }
+    else if (n > N / 10)
+    {
+        // Если оставшиеся позиции заполнены плотно, выбираем последовательным проходом
+        double value = randomOpen01(gen);
+        double quotient = static_cast<double>(N - n) / static_cast<double>(N);
+
+        while (quotient > value)
+        {
+            gap++;
+            quotient *= static_cast<double>(N - n - gap) /
+                        static_cast<double>(N - gap);
+        }
     }
     else
     {
-        int rows, cols;
-        long long expected;
+        const long long limitGap = N - n + 1;
+        const double ratio = static_cast<double>(limitGap) / static_cast<double>(N);
+        bool generated = false;
 
-        // удалось ли считать 3 первых значения
-        if (!(file >> rows >> cols >> expected))
+        while (!generated)
         {
-            code = INVALID_FILETYPE;
-        }
-        else //  прочли. теперь проверить эти значения
-        {
-            // проверка значений: строка столбец
-            if (rows < 1 || rows > 100000 ||
-                cols < 1 || cols > 100000)
+            double V = std::exp(std::log(randomOpen01(gen)) / static_cast<double>(n));
+            double X = static_cast<double>(N) * (1.0 - V);
+            gap = static_cast<long long>(X);
+
+            // После пропуска должно хватить места оставшимся элементам
+            if (gap >= limitGap)
             {
-                code = INVALID_SIZE;
+                continue;
             }
-            else // проверка значений: кол-во ненулевых эл.
+
+            // Первая проверка позиции
+            double y = randomOpen01(gen) / ratio;
+            double lhs = std::exp(std::log(y) / static_cast<double>(n - 1));
+            double scale = static_cast<double>(N) / (static_cast<double>(N) - X);
+            double rhs = static_cast<double>(limitGap - gap) / static_cast<double>(limitGap) * scale;
+
+            if (lhs < rhs)
             {
-                long long total = static_cast<long long>(rows) * cols / 10;
-                if (expected < 0 || expected > total)
+                generated = true;
+            }
+            else
+            {
+                // Вторая проверка позиции
+                long long bottom;
+                long long limit;
+
+                if (n - 1 > gap)
                 {
-                    code = INVALID_SIZE;
+                    bottom = N - n;
+                    limit = N - gap;
                 }
                 else
                 {
-                    // значения первой строки верны. передаем управление блоку памяти.
-                    // с верными значениями
-                    code = loadMatrixDirect(rows, cols, expected, file, result);
+                    bottom = N - gap - 1;
+                    limit = limitGap;
+                }
+
+                double logProduct = std::log(y);
+
+                long long top = N - 1;
+
+                while (top >= limit && bottom > 0)
+                {
+                    logProduct += std::log(static_cast<double>(top) / static_cast<double>(bottom));
+                    bottom--;
+                    top--;
+                }
+
+                double left = logProduct / static_cast<double>(n - 1);
+                double right = std::log(scale);
+
+                if (left < right)
+                {
+                    generated = true;
                 }
             }
         }
     }
 
-    return code;
+    index += gap;
+    N -= gap + 1;
+    n--;
+}
 
+int MatrixController::generateMatrix(int rows, int cols, long long count, Matrix*& result)
+{
+    if (result != nullptr)
+    {
+        return INVALID_ARGUMENT;
+    }
+
+    long long total = static_cast<long long>(rows) * cols;
+    if (count < 0 || count > total / 10)
+    {
+        return INVALID_SIZE;
+    }
+
+    Matrix* matrix = nullptr;
+    int code = createMatrix(rows, cols, matrix);
+    if (code != OK)
+    {
+        return code;
+    }
+
+    if (count == 0)
+    {
+        result = matrix;
+        return OK;
+    }
+
+    std::random_device rd;
+    std::mt19937_64 gen(rd());
+    std::uniform_real_distribution<float> valueDist(-100.0f, 100.0f);
+    Colhead* lastCol = nullptr;
+    Node* lastNode = nullptr;
+    long long positions = total;
+    long long remaining = count;
+    long long index = 0;
+
+    while (remaining > 0 && code == OK)
+    {
+        generateNextPosition(positions, remaining, index, gen);
+        int col = static_cast<int>(index / rows);
+        int row = static_cast<int>(index % rows);
+        float value = valueDist(gen);
+        while (value == 0.0f)
+        {
+            value = valueDist(gen);
+        }
+
+        code = appendElement(matrix, row, col, value, lastCol, lastNode);
+        index++;
+        long long generated = matrix->nonZeroCount;
+        if (code == OK && (generated % 1000000 == 0 || generated == count))
+        {
+            printProgress("[Генерация]", generated, count);
+        }
+    }
+
+    if (code != OK)
+    {
+        deleteMatrix(matrix);
+    }
+    else
+    {
+        result = matrix;
+    }
+    return code;
 }

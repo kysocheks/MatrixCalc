@@ -12,3 +12,4 @@ obj/
 *.sln
 *.vcxproj*
 MatrixCalc/
+files/
