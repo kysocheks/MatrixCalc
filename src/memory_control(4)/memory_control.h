@@ -75,7 +75,8 @@ constexpr int partSize = 4 * NodeBlock::capacity;
 
 // Порог для выбора режима. Буферы чтения и записи выделяются отдельно.
 void setMatrixMemoryLimit(long long bytes);
-int prepareStorage(Matrix* matrix, long long count, bool useFile = false);
+int prepareStorage(Matrix* matrix, long long count, bool useFile = false, long long extraBytes = 0);
+long long workspaceBytes();
 int finishStorage(Matrix* matrix);
 
 // У каждого прохода своя позиция, даже для A + A.

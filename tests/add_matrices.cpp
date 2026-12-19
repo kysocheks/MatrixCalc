@@ -4,6 +4,7 @@
 #include "../src/memory_control(4)/memory_control.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <initializer_list>
 #include <iostream>
@@ -87,8 +88,8 @@ static void testOperations()
     Matrix* a = nullptr;
     Matrix* b = nullptr;
     Matrix* result = nullptr;
-    CHECK(createMatrix(4, 4, a) == OK);
-    CHECK(createMatrix(4, 4, b) == OK);
+    CHECK(createMatrix(10, 10, a) == OK);
+    CHECK(createMatrix(10, 10, b) == OK);
     CHECK(insertElement(a, 0, 1, 2) == OK);
     CHECK(insertElement(a, 3, 1, 5) == OK);
     CHECK(insertElement(a, 1, 1, 3) == OK);
@@ -241,7 +242,8 @@ static void testFileStorage()
     deleteMatrix(empty);
     deleteMatrix(sum);
     deleteMatrix(diff);
-    CHECK(multiplyMatrices(a, a, empty) == RESOURCES_ERROR && !empty);
+    CHECK(multiplyMatrices(a, a, empty) == OK && empty->nonZeroCount == 3);
+    deleteMatrix(empty);
     CHECK(controller.generateMatrix(100000, 100000, 600000, b) == OK);
     CHECK(b->file && b->savedCount == 600000);
     CHECK(subtractMatrices(b, b, empty) == OK && empty->nonZeroCount == 0);
@@ -263,12 +265,175 @@ static void testFileStorage()
     setMatrixMemoryLimit(defaultMatrixLimit);
 }
 
+static std::vector<double> unpack(const Matrix* matrix)
+{
+    std::vector<double> values(matrix->rows * matrix->cols);
+    MatrixReader reader(matrix);
+    long long count = 0;
+    while (true)
+    {
+        CHECK(reader.nextPart() == OK);
+        if (reader.column == nullptr)
+        {
+            break;
+        }
+        Node* node = getFirstNode(*reader.data, reader.column);
+        while (node != nullptr)
+        {
+            values[node->row * matrix->cols + reader.column->col] = node->value;
+            count++;
+            node = getNextNode(*reader.data, node);
+        }
+        reader.column = reader.column->next;
+    }
+    CHECK(count == matrix->nonZeroCount);
+    return values;
+}
+
+static void testProductAndInverse(long long limit)
+{
+    setMatrixMemoryLimit(limit);
+    MatrixController controller;
+    Matrix* a = nullptr;
+    Matrix* b = nullptr;
+    Matrix* result = nullptr;
+    Matrix* other = nullptr;
+
+    CHECK(controller.generateMatrix(37, 46, 170, a) == OK);
+    CHECK(controller.generateMatrix(46, 31, 142, b) == OK);
+    CHECK(multiplyMatrices(a, b, result) == OK);
+    CHECK(result->rows == 37 && result->cols == 31);
+    auto left = unpack(a);
+    auto right = unpack(b);
+    auto product = unpack(result);
+    for (int i = 0; i < 37; i++)
+    {
+        for (int j = 0; j < 31; j++)
+        {
+            double value = 0;
+            for (int k = 0; k < 46; k++)
+            {
+                value += left[i * 46 + k] * right[k * 31 + j];
+            }
+            CHECK(product[i * 31 + j] == static_cast<float>(value));
+        }
+    }
+    deleteMatrix(result);
+    CHECK(invertMatrix(a, result) == NOT_SQUARE && !result);
+    CHECK(multiplyMatrices(b, a, result) == SIZE_MISMATCH && !result);
+    deleteMatrix(a);
+    deleteMatrix(b);
+
+    // Первый ведущий элемент равен нулю, нужна перестановка строк.
+    Entry entries[14] = {};
+    for (int i = 0; i < 12; i++)
+    {
+        entries[i] = {i, i, 3};
+    }
+    entries[0] = {1, 0, 2};
+    entries[12] = {0, 1, 1};
+    entries[13] = {1, 2, 4};
+    CHECK(controller.buildMatrix(12, 12, 14, entries, 14, a) == OK);
+    CHECK(invertMatrix(a, result) == OK);
+    left = unpack(a);
+    right = unpack(result);
+    for (int i = 0; i < 12; i++)
+    {
+        for (int j = 0; j < 12; j++)
+        {
+            double value = 0;
+            for (int k = 0; k < 12; k++)
+            {
+                value += left[i * 12 + k] * right[k * 12 + j];
+            }
+            CHECK(std::fabs(value - (i == j)) < 0.00001);
+        }
+    }
+    deleteMatrix(result);
+    deleteMatrix(a);
+
+    entries[0] = {0, 0, 1};
+    entries[13] = {1, 0, 3};
+    CHECK(controller.buildMatrix(12, 12, 14, entries, 14, a) == OK);
+    CHECK(invertMatrix(a, result) == DEGENERATE_MATRIX && !result);
+    deleteMatrix(a);
+
+    Entry first[10], second[10];
+    for (int i = 0; i < 10; i++)
+    {
+        first[i] = {i, 0, 1};
+        second[i] = {0, i, 1};
+    }
+    CHECK(controller.buildMatrix(10, 10, 10, first, 10, a) == OK);
+    CHECK(controller.buildMatrix(10, 10, 10, second, 10, b) == OK);
+    CHECK(canContinue(a) && canContinue(b));
+    CHECK(multiplyMatrices(a, b, result) == OK);
+    CHECK(result->nonZeroCount == 100 && !canContinue(result));
+    CHECK(addMatrices(result, a, other) == TOO_DENSE && !other);
+    CHECK(subtractMatrices(result, b, other) == TOO_DENSE && !other);
+    CHECK(multiplyMatrices(a, result, other) == TOO_DENSE && !other);
+    CHECK(invertMatrix(result, other) == TOO_DENSE && !other);
+    CHECK(multiplyMatrices(a, a, other) == OK && other->nonZeroCount == 10);
+    deleteMatrix(other);
+    deleteMatrix(result);
+    deleteMatrix(a);
+    deleteMatrix(b);
+    setMatrixMemoryLimit(defaultMatrixLimit);
+}
+
+static void testLargeMatrices()
+{
+    MatrixController controller;
+    Matrix* a = nullptr;
+    Matrix* b = nullptr;
+    Matrix* result = nullptr;
+    Matrix* diff = nullptr;
+    setMatrixMemoryLimit(0);
+
+    std::vector<Entry> diagonal(100000);
+    for (int i = 0; i < 100000; i++)
+    {
+        diagonal[i] = {i, i, 1};
+    }
+    CHECK(controller.buildMatrix(100000, 100000, 100000, diagonal.data(), 100000, a) == OK);
+    CHECK(invertMatrix(a, result) == OK && result->nonZeroCount == 100000);
+    CHECK(subtractMatrices(a, result, diff) == OK && !diff->nonZeroCount);
+    deleteMatrix(diff);
+    deleteMatrix(result);
+    deleteMatrix(a);
+
+    CHECK(controller.buildMatrix(2000, 2000, 2000, diagonal.data(), 2000, a) == OK);
+    CHECK(controller.generateMatrix(2000, 2000, 300000, b) == OK);
+    CHECK(multiplyMatrices(a, b, result) == OK);
+    CHECK(subtractMatrices(result, b, diff) == OK && !diff->nonZeroCount);
+    deleteMatrix(diff);
+    deleteMatrix(result);
+    deleteMatrix(a);
+    setMatrixMemoryLimit(defaultMatrixLimit);
+    CHECK(controller.buildMatrix(2000, 2000, 2000, diagonal.data(), 2000, a) == OK);
+    CHECK(multiplyMatrices(b, a, result) == OK);
+    CHECK(subtractMatrices(result, b, diff) == OK && !diff->nonZeroCount);
+    deleteMatrix(diff);
+    deleteMatrix(result);
+    deleteMatrix(a);
+    deleteMatrix(b);
+
+    diagonal[30000] = diagonal[29999];
+    diagonal[29999] = {0, 29999, 1};
+    CHECK(controller.buildMatrix(30000, 30000, 30001, diagonal.data(), 30001, a) == OK);
+    CHECK(invertMatrix(a, result) == RESOURCES_ERROR && !result);
+    deleteMatrix(a);
+}
+
 int main(int argc, char** argv)
 {
     testEdgeCases();
     testOperations();
     testDifferentMatrices();
     testFileStorage();
+    testProductAndInverse(defaultMatrixLimit);
+    testProductAndInverse(0);
+    testLargeMatrices();
     if (argc == 2)
     {
         testFile(argv[1]);

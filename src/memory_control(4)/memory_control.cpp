@@ -24,6 +24,7 @@
 #include <locale>
 #include <limits>
 
+static const long long resultWarningBytes = 20000000000LL;
 static const long long mb = 1024 * 1024;
 static std::atomic<long long> memoryLimit = defaultMatrixLimit;
 static std::atomic<long long> blockBytes = 0;
@@ -109,7 +110,21 @@ static std::FILE* openTempFile()
 #endif
 }
 
-int prepareStorage(Matrix* matrix, long long count, bool useFile)
+long long workspaceBytes()
+{
+    long long available = availableMemory();
+    if (available == 0)
+    {
+        return 64 * mb;
+    }
+    if (available <= 1024 * mb)
+    {
+        return available / 8;
+    }
+    return available - 1024 * mb;
+}
+
+int prepareStorage(Matrix* matrix, long long count, bool useFile, long long extraBytes)
 {
     if (matrix == nullptr || matrix->file != nullptr || matrix->nonZeroCount != 0 || count < 0)
     {
@@ -120,7 +135,7 @@ int prepareStorage(Matrix* matrix, long long count, bool useFile)
         return INVALID_SIZE;
     }
     long long blocks = (count + NodeBlock::capacity - 1) / NodeBlock::capacity;
-    long long bytes = blocks * sizeof(NodeBlock) + matrix->cols * 64LL;
+    long long bytes = blocks * sizeof(NodeBlock) + matrix->cols * 64LL + extraBytes;
     long long available = availableMemory();
     // Оставляем 1 ГиБ под систему, интерфейс и рабочие буферы.
     if (!useFile && count <= INVALID_NODE && blockBytes + bytes <= memoryLimit &&
@@ -475,11 +490,26 @@ static int writePart(Matrix* matrix)
         }
     }
 
+    long long bytes = matrix->fileBytes + sizeof(size) + size * sizeof(FileEntry);
+    if (matrix->checkResultSize && bytes >= resultWarningBytes)
+    {
+        if (matrix->confirm == nullptr)
+        {
+            return RESULT_TOO_LARGE;
+        }
+        if (!matrix->confirm(bytes))
+        {
+            return OPERATION_CANCELLED;
+        }
+        matrix->checkResultSize = false;
+    }
+
     if (std::fwrite(&size, sizeof(size), 1, matrix->file) != 1 ||
         std::fwrite(buffer.get(), sizeof(FileEntry), size, matrix->file) != static_cast<size_t>(size))
     {
         return EXPORT_ERROR;
     }
+    matrix->fileBytes = bytes;
     matrix->savedCount = matrix->nonZeroCount;
     clearPart(matrix);
     return OK;

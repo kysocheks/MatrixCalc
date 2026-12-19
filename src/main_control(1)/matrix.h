@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 
+using ConfirmLargeResult = bool (*)(long long bytes);
 using NodeId = uint32_t;
 constexpr NodeId INVALID_NODE = UINT32_MAX;
 
@@ -41,6 +42,9 @@ struct Matrix
 
     std::FILE* file = nullptr;
     long long savedCount = 0; // уже записано во временный файл
+    long long fileBytes = 0;
+    bool checkResultSize = false;
+    ConfirmLargeResult confirm = nullptr;
 };
 
 struct Entry
