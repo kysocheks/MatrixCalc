@@ -7,7 +7,7 @@ int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result);
 
 int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result);
 
-// Перед записью 20 ГБ в файл C спрашиваем разрешение один раз.
+// Последний параметр оставлен для старого вызова из Qt и сейчас не используется.
 int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result,
                      ConfirmLargeResult confirm = nullptr);
 

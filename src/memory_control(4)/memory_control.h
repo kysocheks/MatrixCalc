@@ -3,6 +3,7 @@
 #include "../main_control(1)/matrix.h"
 #include <fstream>
 
+// Преобразовать номер узла в адрес внутри блока.
 inline Node* getNode(const Matrix& matrix, NodeId id) noexcept
 {
     if (id == INVALID_NODE || matrix.nodeBlocks == nullptr)
@@ -26,6 +27,7 @@ inline Node* getNode(const Matrix& matrix, NodeId id) noexcept
     return &block->nodes[offset];
 }
 
+// Вернуть первый узел столбца.
 inline Node* getFirstNode(const Matrix& matrix, const Colhead* column) noexcept
 {
     if (column == nullptr)
@@ -36,6 +38,7 @@ inline Node* getFirstNode(const Matrix& matrix, const Colhead* column) noexcept
     return getNode(matrix, column->first_el);
 }
 
+// Перейти к следующему узлу.
 inline Node* getNextNode(const Matrix& matrix, const Node* node) noexcept
 {
     if (node == nullptr)
@@ -46,11 +49,13 @@ inline Node* getNextNode(const Matrix& matrix, const Node* node) noexcept
     return getNode(matrix, node->next);
 }
 
+// Выделить место для нового узла.
 Node* allocateNode(Matrix& matrix, NodeId& id) noexcept;
 
 // Для упорядоченного вывода. В начале оба указателя равны nullptr.
 int appendElement(Matrix* matrix, int row, int col, float value, Colhead*& lastCol, Node*& lastNode);
 
+// Вставить элемент в уже отсортированный список.
 int insertElement(Matrix* matrix, int row, int col, double value);
 
 // Создать матрицу без узлов; result должен быть nullptr.
@@ -74,9 +79,9 @@ constexpr long long defaultMatrixLimit = 10LL * 1024 * 1024 * 1024;
 constexpr int partSize = 4 * NodeBlock::capacity;
 
 // Порог для выбора режима. Буферы чтения и записи выделяются отдельно.
-void setMatrixMemoryLimit(long long bytes);
+// Выбрать хранение в памяти или во временном файле.
 int prepareStorage(Matrix* matrix, long long count, bool useFile = false, long long extraBytes = 0);
-long long workspaceBytes();
+// Дописать последнюю порцию во временный файл.
 int finishStorage(Matrix* matrix);
 
 // У каждого прохода своя позиция, даже для A + A.

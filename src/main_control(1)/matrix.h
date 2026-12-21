@@ -3,10 +3,12 @@
 #include <cstdint>
 #include <cstdio>
 
+// Тип callback из интерфейса. Он оставлен в сигнатуре операций для совместимости.
 using ConfirmLargeResult = bool (*)(long long bytes);
 using NodeId = uint32_t;
 constexpr NodeId INVALID_NODE = UINT32_MAX;
 
+// Один ненулевой элемент в связном списке столбца.
 struct Node
 {
     int row;
@@ -14,6 +16,7 @@ struct Node
     NodeId next; // номер следующего узла в этой матрице
 };
 
+// Заголовок непустого столбца.
 struct Colhead
 {
     int col;
@@ -21,6 +24,7 @@ struct Colhead
     Colhead* next;
 };
 
+// Блок узлов. Адрес блока не меняется при добавлении новых блоков.
 struct NodeBlock
 {
     static constexpr uint32_t capacity = 65536;
@@ -29,6 +33,7 @@ struct NodeBlock
     Node nodes[capacity];
 };
 
+// Общее описание матрицы и её текущего способа хранения.
 struct Matrix
 {
     int rows;
@@ -42,11 +47,9 @@ struct Matrix
 
     std::FILE* file = nullptr;
     long long savedCount = 0; // уже записано во временный файл
-    long long fileBytes = 0;
-    bool checkResultSize = false;
-    ConfirmLargeResult confirm = nullptr;
 };
 
+// Временная запись, которую получает контроллер от ввода или генератора.
 struct Entry
 {
     int row;

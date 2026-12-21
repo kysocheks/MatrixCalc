@@ -21,7 +21,7 @@ static bool entryBefore(const Entry* a, const Entry* b)
     return a->col < b->col;
 }
 
-// В файл пишем по порядку. При ручном вводе столбцы могут идти вразнобой.
+// Переписать несортированный ввод по столбцам и строкам.
 static int writeUnsorted(Matrix* matrix, const Entry* entries, int count)
 {
     std::unique_ptr<int[]> sizes(new (std::nothrow) int[matrix->cols]());
@@ -103,6 +103,7 @@ int MatrixController::buildMatrix(
     Matrix*& result
 )
 {
+    // Входная матрица обязана оставаться разреженной.
     if (result != nullptr || (count > 0 && entries == nullptr))
     {
         return INVALID_ARGUMENT;
@@ -196,13 +197,12 @@ int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& r
         return INVALID_FILETYPE;
     }
 
-    // Результат операции может содержать больше 10% ненулевых элементов.
     if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000 ||
-        expected < 0 || expected > static_cast<long long>(rows) * cols)
+        expected < 0 || expected > static_cast<long long>(rows) * cols / 10)
     {
         return INVALID_SIZE;
     }
-    // После заголовка столбцы начинаются с новой строки.
+    // После заголовка проверяем остаток первой строки.
     char ch;
     while (file.get(ch) && ch != '\n')
     {
@@ -214,7 +214,7 @@ int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& r
     return loadMatrixDirect(rows, cols, expected, file, result);
 }
 
-// Случайная дробь для выбора позиции
+// Случайное число от нуля до единицы без самих границ.
 static double randomOpen01(std::mt19937_64& gen)
 {
     unsigned long long value = 0;
@@ -227,7 +227,7 @@ static double randomOpen01(std::mt19937_64& gen)
     return static_cast<double>(value) / 9007199254740992.0;
 }
 
-// Пропускаем gap пустых позиций перед следующим элементом.
+// Выбрать следующий индекс без создания массива всех клеток.
 // N - оставшиеся позиции, n - оставшиеся элементы, index - текущая позиция.
 static void generateNextPosition(
     long long& N,
@@ -333,6 +333,7 @@ static void generateNextPosition(
 
 int MatrixController::generateMatrix(int rows, int cols, long long count, Matrix*& result)
 {
+    // Генератор принимает только разрежённые исходные данные.
     if (result != nullptr)
     {
         return INVALID_ARGUMENT;

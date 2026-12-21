@@ -25,18 +25,8 @@
 #include <locale>
 #include <limits>
 
-static const long long resultWarningBytes = 20000000000LL;
 static const long long mb = 1024 * 1024;
-static std::atomic<long long> memoryLimit = defaultMatrixLimit;
 static std::atomic<long long> blockBytes = 0;
-
-void setMatrixMemoryLimit(long long bytes)
-{
-    if (bytes >= 0)
-    {
-        memoryLimit = bytes;
-    }
-}
 
 static long long availableMemory()
 {
@@ -63,6 +53,7 @@ static long long availableMemory()
     return 0;
 }
 
+// Создать временный файл. На Linux имя сразу удаляется, файл живёт до fclose.
 static std::FILE* openTempFile()
 {
 #ifdef _WIN32
@@ -111,22 +102,9 @@ static std::FILE* openTempFile()
 #endif
 }
 
-long long workspaceBytes()
-{
-    long long available = availableMemory();
-    if (available == 0)
-    {
-        return 64 * mb;
-    }
-    if (available <= 1024 * mb)
-    {
-        return available / 8;
-    }
-    return available - 1024 * mb;
-}
-
 int prepareStorage(Matrix* matrix, long long count, bool useFile, long long extraBytes)
 {
+    // Сначала пробуем блоки памяти, затем переходим к файлу.
     if (matrix == nullptr || matrix->file != nullptr || matrix->nonZeroCount != 0 || count < 0)
     {
         return INVALID_ARGUMENT;
@@ -139,7 +117,7 @@ int prepareStorage(Matrix* matrix, long long count, bool useFile, long long extr
     long long bytes = blocks * sizeof(NodeBlock) + matrix->cols * 64LL + extraBytes;
     long long available = availableMemory();
     // Оставляем 1 ГиБ под систему, интерфейс и рабочие буферы.
-    if (!useFile && count <= INVALID_NODE && blockBytes + bytes <= memoryLimit &&
+    if (!useFile && count <= INVALID_NODE && blockBytes + bytes <= defaultMatrixLimit &&
         (available == 0 || bytes + 1024 * mb <= available))
     {
         return OK;
@@ -227,6 +205,7 @@ Node* allocateNode(Matrix& matrix, NodeId& id) noexcept
 
 int appendElement(Matrix* matrix, int row, int col, float value, Colhead*& lastCol, Node*& lastNode)
 {
+    // Быстрый путь используется, когда элементы уже идут по порядку.
     if (matrix == nullptr)
     {
         return INVALID_MATRIX;
@@ -317,6 +296,7 @@ int appendElement(Matrix* matrix, int row, int col, float value, Colhead*& lastC
 
 int insertElement(Matrix* matrix, int row, int col, double value)
 {
+    // Этот путь нужен для ручного ввода, где порядок может быть любым.
     if (matrix == nullptr)
     {
         return INVALID_MATRIX;
@@ -341,36 +321,46 @@ int insertElement(Matrix* matrix, int row, int col, double value)
         return INVALID_ARGUMENT;
     }
 
-    Colhead** place = &matrix->first_col;
-    while (*place != nullptr && (*place)->col < col)
+    Colhead* previousCol = nullptr;
+    Colhead* currentCol = matrix->first_col;
+    while (currentCol != nullptr && currentCol->col < col)
     {
-        place = &(*place)->next;
+        previousCol = currentCol;
+        currentCol = currentCol->next;
     }
 
-    Colhead* column = *place;
-    bool newColumn = column == nullptr || column->col != col;
+    bool newColumn = currentCol == nullptr || currentCol->col != col;
     if (newColumn)
     {
-        column = new (std::nothrow) Colhead;
-        if (column == nullptr)
+        currentCol = new (std::nothrow) Colhead;
+        if (currentCol == nullptr)
         {
             return MEMORY_ERROR;
         }
-        column->col = col;
-        column->first_el = INVALID_NODE;
-        column->next = *place;
+        currentCol->col = col;
+        currentCol->first_el = INVALID_NODE;
+        currentCol->next = matrix->first_col;
+        if (previousCol != nullptr)
+        {
+            currentCol->next = previousCol->next;
+        }
     }
 
-    // Меняем ссылку на текущий узел, чтобы не потерять остаток списка.
-    NodeId* link = &column->first_el;
-    Node* current = getNode(*matrix, *link);
-    while (current != nullptr && current->row < row)
+    Node* previousNode = nullptr;
+    NodeId currentId = currentCol->first_el;
+    Node* currentNode = getNode(*matrix, currentId);
+    while (currentNode != nullptr && currentNode->row < row)
     {
-        link = &current->next;
-        current = getNode(*matrix, *link);
+        previousNode = currentNode;
+        currentId = currentNode->next;
+        currentNode = getNode(*matrix, currentId);
     }
-    if (current != nullptr && current->row == row)
+    if (currentNode != nullptr && currentNode->row == row)
     {
+        if (newColumn)
+        {
+            delete currentCol;
+        }
         return DUPLICATE_ELEMENT;
     }
 
@@ -380,15 +370,32 @@ int insertElement(Matrix* matrix, int row, int col, double value)
     {
         if (newColumn)
         {
-            delete column;
+            delete currentCol;
         }
         return MEMORY_ERROR;
     }
     node->row = row;
     node->value = storedValue;
-    node->next = *link;
-    *link = id;
-    *place = column;
+    node->next = currentId;
+    if (previousNode == nullptr)
+    {
+        currentCol->first_el = id;
+    }
+    else
+    {
+        previousNode->next = id;
+    }
+    if (newColumn)
+    {
+        if (previousCol == nullptr)
+        {
+            matrix->first_col = currentCol;
+        }
+        else
+        {
+            previousCol->next = currentCol;
+        }
+    }
     matrix->nonZeroCount++;
     return OK;
 }
@@ -458,7 +465,7 @@ void deleteMatrix(Matrix*& matrix)
     }
 }
 
-// В файле отрицательный номер открывает столбец, остальные номера задают строки.
+// В бинарной порции отрицательная запись открывает столбец.
 struct FileEntry
 {
     int index;
@@ -467,6 +474,7 @@ struct FileEntry
 
 static int writePart(Matrix* matrix)
 {
+    // Порция хранится в памяти до полной записи и затем очищается.
     if (matrix->first_col == nullptr)
     {
         return OK;
@@ -491,26 +499,11 @@ static int writePart(Matrix* matrix)
         }
     }
 
-    long long bytes = matrix->fileBytes + sizeof(size) + size * sizeof(FileEntry);
-    if (matrix->checkResultSize && bytes >= resultWarningBytes)
-    {
-        if (matrix->confirm == nullptr)
-        {
-            return RESULT_TOO_LARGE;
-        }
-        if (!matrix->confirm(bytes))
-        {
-            return OPERATION_CANCELLED;
-        }
-        matrix->checkResultSize = false;
-    }
-
     if (std::fwrite(&size, sizeof(size), 1, matrix->file) != 1 ||
         std::fwrite(buffer.get(), sizeof(FileEntry), size, matrix->file) != static_cast<size_t>(size))
     {
         return EXPORT_ERROR;
     }
-    matrix->fileBytes = bytes;
     matrix->savedCount = matrix->nonZeroCount;
     clearPart(matrix);
     return OK;
@@ -546,6 +539,7 @@ MatrixReader::~MatrixReader()
 
 int MatrixReader::nextPart()
 {
+    // Для матрицы в памяти возвращаем её список, для файла читаем одну порцию.
     if (column != nullptr || source->file == nullptr || loaded == source->nonZeroCount)
     {
         return OK;
@@ -625,9 +619,10 @@ int loadMatrixDirect(
     Matrix*& result
 )
 {
+    // Читаем текстовый файл небольшими кусками, а не целиком.
     int code = OK;
     if (result != nullptr || expected < 0 ||
-        expected > static_cast<long long>(rows) * cols)
+        expected > static_cast<long long>(rows) * cols / 10)
     {
         return INVALID_ARGUMENT;
     }
