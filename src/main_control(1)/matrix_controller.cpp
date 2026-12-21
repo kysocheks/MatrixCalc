@@ -7,6 +7,7 @@
 #include <limits>
 #include <random>
 #include <fstream>
+#include <filesystem>
 #include <cmath>
 
 #include "progress.h"
@@ -182,7 +183,7 @@ int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& r
         return INVALID_ARGUMENT;
     }
 
-    std::ifstream file(filename, std::ios::binary);
+    std::ifstream file(std::filesystem::u8path(filename), std::ios::binary);
     if (!file.is_open())
     {
         return IMPORT_ERROR;

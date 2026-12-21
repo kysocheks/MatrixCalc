@@ -18,6 +18,7 @@
 #include <cstddef>
 
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <charconv>
 #include <system_error>
@@ -858,7 +859,7 @@ int saveMatrixToFile(const Matrix* matrix, const char* path)
         return EXPORT_ERROR;
     }
 
-    ofstream file(path);
+    ofstream file(filesystem::u8path(path));
     if (!file.is_open())
     {
         cout << "Не удалось открыть файл " << path << endl;
