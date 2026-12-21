@@ -12,10 +12,9 @@
 #include <cmath>
 #include <set>
 
-static QLineEdit* integer_field(const QString& name, const QString& hint, int min, int max)
+static QLineEdit* integer_field(const QString& hint, int min, int max)
 {
     QLineEdit* field = new QLineEdit;
-    field->setObjectName(name);
     field->setPlaceholderText(hint);
     field->setAccessibleName(hint);
 
@@ -37,8 +36,8 @@ QWidget* MatrixPanel::editor()
     layout->setContentsMargins(2, 2, 2, 2);
 
     QHBoxLayout* dimensions = new QHBoxLayout;
-    rows = integer_field("rows", "Строки", 1, 100000);
-    cols = integer_field("cols", "Столбцы", 1, 100000);
+    rows = integer_field("Строки", 1, 100000);
+    cols = integer_field("Столбцы", 1, 100000);
     dimensions->addWidget(rows);
     dimensions->addWidget(new QLabel("×"));
     dimensions->addWidget(cols);
@@ -55,7 +54,7 @@ QWidget* MatrixPanel::editor()
     QVBoxLayout* fill = new QVBoxLayout(generation);
     fill->setContentsMargins(0, 12, 0, 0);
     fill->addWidget(new QLabel("Количество ненулевых элементов"));
-    count = integer_field("count", "Количество", 0, 1000000000);
+    count = integer_field("Количество", 0, 1000000000);
     fill->addWidget(count);
     fill->addStretch();
     layout->addWidget(generation, 1);
@@ -67,7 +66,7 @@ QWidget* MatrixPanel::editor()
     QPushButton* back = new QPushButton("Назад");
     back->setFlat(true);
 
-    IconButton* confirm = new IconButton(Icon::Confirm, "Создать матрицу", "create");
+    IconButton* confirm = new IconButton(Icon::Confirm, "Создать матрицу");
     confirm->setProperty("primary", true);
     confirm->setFixedWidth(66);
 
@@ -88,7 +87,6 @@ QWidget* MatrixPanel::manual_input()
     input->setContentsMargins(0, 0, 0, 0);
 
     entries = new QTableWidget(0, 3);
-    entries->setObjectName("entries");
     entries->setHorizontalHeaderLabels({"Строка", "Столбец", "Значение"});
     entries->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     entries->verticalHeader()->hide();
@@ -97,8 +95,8 @@ QWidget* MatrixPanel::manual_input()
     input->addWidget(entries);
 
     QHBoxLayout* buttons = new QHBoxLayout;
-    IconButton* plus = new IconButton(Icon::Plus, "Добавить элемент", "addEntry");
-    IconButton* minus = new IconButton(Icon::Minus, "Удалить выбранный элемент", "removeEntry");
+    IconButton* plus = new IconButton(Icon::Plus, "Добавить элемент");
+    IconButton* minus = new IconButton(Icon::Minus, "Удалить выбранный элемент");
     buttons->addWidget(plus);
     buttons->addWidget(minus);
     buttons->addStretch();
@@ -162,6 +160,7 @@ void MatrixPanel::remove_row()
 
 bool MatrixPanel::read_entries(int r, int c, std::vector<Entry>& mas)
 {
+    // Проверяем повторы прямо в форме, чтобы сразу показать строку с ошибкой.
     std::set<std::pair<int, int>> seen;
 
     for (int i = 0; i < entries->rowCount(); i++)
@@ -228,6 +227,8 @@ void MatrixPanel::submit()
         return;
     }
 
+    // К этому моменту все значения считаны из полей. Рабочий поток получает
+    // только числа и массив элементов, обращаться к виджетам ему не нужно.
     MatrixPtr result = run_matrix_job(this, "Формирование матрицы…", [&](Matrix*& out)
     {
         MatrixController controller;

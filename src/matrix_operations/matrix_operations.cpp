@@ -1,63 +1,123 @@
 #include "matrix_operations.h"
 #include "../main_control(1)/error_codes.h"
-#include "../memory_control(4)/memory_control.h"
-
 #include "../main_control(1)/progress.h"
+#include "../memory_control(4)/memory_control.h"
 
 #include <algorithm>
 #include <chrono>
-#include <memory>
 #include <cmath>
-#include <new>
 #include <limits>
+#include <memory>
+#include <new>
+
+// -------------------- Общие правила вычислений --------------------
 
 using Clock = std::chrono::steady_clock;
-static const int operationSeconds = 300;
+constexpr auto operationTime = std::chrono::seconds(300);
 
 bool canContinue(const Matrix* matrix)
 {
-    return matrix != nullptr &&
-        matrix->nonZeroCount <= static_cast<long long>(matrix->rows) * matrix->cols / 10;
+    return matrix != nullptr && matrix->nonZeroCount <= inputLimit(matrix->rows, matrix->cols);
 }
 
-static int appendResult(Matrix* matrix, int row, int col, double value, Colhead*& lastCol, Node*& lastNode)
+// Суммируем в double и округляем только при записи. Если слагаемые
+// взаимно уничтожились, узел для нуля создавать не нужно.
+static int appendResult(MatrixWriter& writer, int row, int col, double value)
 {
-    if (!std::isfinite(value) || std::fabs(value) > std::numeric_limits<float>::max())
+    if (!fitsFloat(value))
     {
         return NUMERIC_ERROR;
     }
 
-    float number = static_cast<float>(value);
+    const float number = static_cast<float>(value);
     if (number == 0.0f)
     {
         return OK;
     }
-    return appendElement(matrix, row, col, number, lastCol, lastNode);
+    return writer.append(row, col, number);
 }
 
-static int completeOperation(Matrix* temp, Matrix*& result, int code,
-                             Clock::time_point deadline = Clock::time_point::max())
+// Умножение и обращение ограничены по времени. В него входит и запись
+// последней порции на диск, поэтому проверяем срок до и после записи.
+static int finishOperation(MatrixWriter& writer, Matrix*& result, Clock::time_point deadline)
 {
-    if (code == OK && Clock::now() >= deadline)
+    if (Clock::now() >= deadline)
     {
-        code = TIME_LIMIT;
+        return TIME_LIMIT;
     }
-    if (code == OK)
-    {
-        code = finishStorage(temp);
-        if (code == OK && Clock::now() >= deadline)
-        {
-            code = TIME_LIMIT;
-        }
-    }
+    Matrix* ready = nullptr;
+    int code = writer.finish(ready);
     if (code != OK)
     {
-        deleteMatrix(temp);
         return code;
     }
-    temp->confirm = nullptr;
-    temp->checkResultSize = false;
-    result = temp;
+    if (Clock::now() >= deadline)
+    {
+        deleteMatrix(ready);
+        return TIME_LIMIT;
+    }
+    result = ready;
+    return OK;
+}
+
+// -------------------- Сложение и вычитание --------------------
+
+// Если в матрице пропущен столбец col, все его значения равны нулю.
+// Следующий непустой столбец оставляем до его очереди.
+static const Node* takeColumn(MatrixReader& reader, int col)
+{
+    if (reader.column == nullptr || reader.column->col != col)
+    {
+        return nullptr;
+    }
+    const Node* first = getFirstNode(*reader.data, reader.column);
+    reader.column = reader.column->next;
+    return first;
+}
+
+// Сливаем два отсортированных списка строк за один проход.
+// Знак второго слагаемого определяет операцию A + B или A - B.
+static int combineColumn(MatrixReader& left, MatrixReader& right, int col, int sign,
+                         MatrixWriter& writer, long long& processed)
+{
+    const Node* nodeA = takeColumn(left, col);
+    const Node* nodeB = takeColumn(right, col);
+    while (nodeA != nullptr || nodeB != nullptr)
+    {
+        int row;
+        double value;
+        if (nodeB == nullptr || (nodeA != nullptr && nodeA->row < nodeB->row))
+        {
+            // В этой строке заполнена только ячейка A.
+            row = nodeA->row;
+            value = nodeA->value;
+            nodeA = getNextNode(*left.data, nodeA);
+            ++processed;
+        }
+        else if (nodeA == nullptr || nodeB->row < nodeA->row)
+        {
+            // При вычитании одиночный элемент B меняет знак.
+            row = nodeB->row;
+            value = sign * static_cast<double>(nodeB->value);
+            nodeB = getNextNode(*right.data, nodeB);
+            ++processed;
+        }
+        else
+        {
+            // Координаты совпали. Оба узла обработаны, даже если сумма равна нулю.
+            row = nodeA->row;
+            value = nodeA->value + sign * static_cast<double>(nodeB->value);
+            nodeA = getNextNode(*left.data, nodeA);
+            nodeB = getNextNode(*right.data, nodeB);
+            processed += 2;
+        }
+
+        int code = appendResult(writer, row, col, value);
+        if (code != OK)
+        {
+            return code;
+        }
+    }
     return OK;
 }
 
@@ -79,107 +139,58 @@ static int combineMatrices(const Matrix* A, const Matrix* B, Matrix*& result, in
     {
         return TOO_DENSE;
     }
-    Matrix* temp = nullptr;
-    int code = createMatrix(A->rows, A->cols, temp);
+
+    // В худшем случае все ненулевые ячейки A и B находятся на разных местах.
+    const long long total = A->nonZeroCount + B->nonZeroCount;
+    const bool useFile = A->file != nullptr || B->file != nullptr;
+    MatrixWriter writer;
+    int code = writer.start(A->rows, A->cols, total, useFile);
     if (code != OK)
     {
         return code;
     }
 
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
-    MatrixReader readerA(A);
-    MatrixReader readerB(B);
-
+    MatrixReader left(A);
+    MatrixReader right(B);
     long long processed = 0;
-    long long total = A->nonZeroCount + B->nonZeroCount;
-    long long nextProgress = 1000000;
-    const char* operation = "[Сложение]";
-    if (sign < 0)
-    {
-        operation = "[Вычитание]";
-    }
-
-    long long maxCount = static_cast<long long>(A->rows) * A->cols;
-    if (total < maxCount)
-    {
-        maxCount = total;
-    }
-    code = prepareStorage(temp, maxCount, A->file != nullptr || B->file != nullptr);
+    long long nextProgress = progressStep;
+    const char* operation = sign > 0 ? "[Сложение]" : "[Вычитание]";
 
     while (code == OK)
     {
-        code = readerA.nextPart();
+        code = left.nextPart();
         if (code == OK)
         {
-            code = readerB.nextPart();
+            code = right.nextPart();
         }
-        const Colhead* colA = readerA.column;
-        const Colhead* colB = readerB.column;
-        if (code != OK || (colA == nullptr && colB == nullptr))
+        if (code != OK || (left.column == nullptr && right.column == nullptr))
         {
             break;
         }
-        int currentCol;
-        Node* nodeA = nullptr;
-        Node* nodeB = nullptr;
-        if (colB == nullptr || (colA != nullptr && colA->col < colB->col))
+
+        // Первым обрабатываем меньший номер столбца. При совпадении берём оба.
+        int col;
+        if (right.column == nullptr || (left.column != nullptr && left.column->col < right.column->col))
         {
-            currentCol = colA->col;
+            col = left.column->col;
         }
         else
         {
-            currentCol = colB->col;
+            col = right.column->col;
         }
-
-        if (colA != nullptr && colA->col == currentCol)
-        {
-            nodeA = getFirstNode(*readerA.data, colA);
-            readerA.column = colA->next;
-        }
-        if (colB != nullptr && colB->col == currentCol)
-        {
-            nodeB = getFirstNode(*readerB.data, colB);
-            readerB.column = colB->next;
-        }
-
-        while ((nodeA != nullptr || nodeB != nullptr) && code == OK)
-        {
-            int row;
-            double value;
-            if (nodeB == nullptr || (nodeA != nullptr && nodeA->row < nodeB->row))
-            {
-                row = nodeA->row;
-                value = nodeA->value;
-                nodeA = getNextNode(*readerA.data, nodeA);
-            }
-            else if (nodeA == nullptr || nodeB->row < nodeA->row)
-            {
-                row = nodeB->row;
-                value = sign * static_cast<double>(nodeB->value);
-                nodeB = getNextNode(*readerB.data, nodeB);
-            }
-            else
-            {
-                row = nodeA->row;
-                value = nodeA->value + sign * static_cast<double>(nodeB->value);
-                nodeA = getNextNode(*readerA.data, nodeA);
-                nodeB = getNextNode(*readerB.data, nodeB);
-                processed++;
-            }
-
-            processed++;
-            code = appendResult(temp, row, currentCol, value, lastCol, lastNode);
-        }
-
-        if (code == OK && total >= 1000000 && (processed >= nextProgress || processed == total))
+        code = combineColumn(left, right, col, sign, writer, processed);
+        if (code == OK && total >= progressStep && (processed >= nextProgress || processed == total))
         {
             printProgress(operation, processed, total);
-            nextProgress = processed + 1000000;
+            nextProgress = processed + progressStep;
         }
     }
 
-    return completeOperation(temp, result, code);
+    if (code != OK)
+    {
+        return code;
+    }
+    return writer.finish(result);
 }
 
 int addMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
@@ -192,12 +203,12 @@ int subtractMatrices(const Matrix* A, const Matrix* B, Matrix*& result)
     return combineMatrices(A, B, result, -1);
 }
 
-static const int inverseLimit = 10000;
-static const int blockSize = 64;
-static const int inverseWidth = 128;
+// -------------------- Умножение --------------------
 
-// Верхняя оценка числа узлов нужна для выбора между ОЗУ и файлом.
-static int estimateProduct(const Matrix* A, const Matrix* B, long long& products, Clock::time_point deadline)
+// Каждый ненулевой B[k,j] умножается на все элементы столбца k матрицы A.
+// Число таких произведений даёт верхнюю оценку числа узлов результата.
+static int estimateProduct(const Matrix* A, const Matrix* B, long long& products,
+                           Clock::time_point deadline)
 {
     std::unique_ptr<int[]> counts(new (std::nothrow) int[A->cols]());
     if (!counts)
@@ -206,83 +217,75 @@ static int estimateProduct(const Matrix* A, const Matrix* B, long long& products
     }
 
     MatrixReader left(A);
-    while (true)
+    int code = left.nextPart();
+    while (code == OK && left.column != nullptr)
     {
         if (Clock::now() >= deadline)
         {
             return TIME_LIMIT;
         }
-        int code = left.nextPart();
-        if (code != OK)
+        const int col = left.column->col;
+        if (col < 0 || col >= A->cols)
         {
-            return code;
+            return INVALID_ARGUMENT;
         }
-        const Colhead* col = left.column;
-        if (col == nullptr)
-        {
-            break;
-        }
-        Node* node = getFirstNode(*left.data, col);
+        const Node* node = getFirstNode(*left.data, left.column);
         while (node != nullptr)
         {
-            if (col->col < 0 || col->col >= A->cols || node->row < 0 || node->row >= A->rows)
+            if (node->row < 0 || node->row >= A->rows)
             {
                 return INVALID_ARGUMENT;
             }
-            counts[col->col]++;
+            ++counts[col];
             node = getNextNode(*left.data, node);
         }
-        left.column = col->next;
+        left.column = left.column->next;
+        code = left.nextPart();
+    }
+    if (code != OK)
+    {
+        return code;
     }
 
-    MatrixReader right(B);
     products = 0;
-    while (true)
+    MatrixReader right(B);
+    code = right.nextPart();
+    while (code == OK && right.column != nullptr)
     {
         if (Clock::now() >= deadline)
         {
             return TIME_LIMIT;
         }
-        int code = right.nextPart();
-        if (code != OK || right.column == nullptr)
+        const Node* node = getFirstNode(*right.data, right.column);
+        while (node != nullptr)
         {
-            return code;
-        }
-
-        while (right.column != nullptr)
-        {
-            if (Clock::now() >= deadline)
+            if (node->row < 0 || node->row >= B->rows)
             {
-                return TIME_LIMIT;
+                return INVALID_ARGUMENT;
             }
-            // Каждый B[k,j] использует весь столбец k из A.
-            Node* node = getFirstNode(*right.data, right.column);
-            while (node != nullptr)
-            {
-                if (node->row < 0 || node->row >= B->rows)
-                {
-                    return INVALID_ARGUMENT;
-                }
-                products += counts[node->row];
-                node = getNextNode(*right.data, node);
-            }
-            right.column = right.column->next;
+            products += counts[node->row];
+            node = getNextNode(*right.data, node);
         }
+        right.column = right.column->next;
+        code = right.nextPart();
     }
+    return code;
 }
 
 struct ProductColumn
 {
-    int col;
-    int first;
-    int last;
-    Node* current;
-    double* sums;
+    int col;              // номер столбца B и результата
+    int first;            // первая затронутая строка
+    int last;             // последняя затронутая строка
+    const Node* current;  // следующий множитель из B
+    double* sums;         // накопленные значения по строкам
 };
 
+// Для B[k,j] прибавляем к j-му столбцу результата столбец A с номером k,
+// умноженный на B[k,j]. Нулевые строки A не требуют вычислений.
 static void accumulateColumn(const Matrix& left, const Colhead* col, double factor, ProductColumn& out)
 {
-    Node* node = getFirstNode(left, col);
+    const Node* node = getFirstNode(left, col);
     while (node != nullptr)
     {
         int row = node->row;
@@ -309,6 +312,8 @@ static int multiplyGroup(const Matrix* A, const Matrix& B, ProductColumn* group,
             return code;
         }
 
+        // В памяти доступен весь индекс A. Для файла заполняем его
+        // только для столбцов, которые попали в текущую порцию.
         int end = A->cols - 1;
         if (A->file != nullptr)
         {
@@ -320,11 +325,12 @@ static int multiplyGroup(const Matrix* A, const Matrix& B, ProductColumn* group,
             }
         }
 
-        // В следующей порции A продолжаем с той же строки каждого столбца B.
+        // Если нужный столбец A ещё не прочитан, запоминаем первый
+        // необработанный узел B и вернёмся к нему со следующей порцией A.
         for (int j = 0; j < count; j++)
         {
             ProductColumn& out = group[j];
-            Node* node = out.current;
+            const Node* node = out.current;
             while (node != nullptr && node->row <= end)
             {
                 if (Clock::now() >= deadline)
@@ -345,6 +351,7 @@ static int multiplyGroup(const Matrix* A, const Matrix& B, ProductColumn* group,
         {
             return OK;
         }
+        // При следующем чтении старые столбцы будут освобождены.
         for (Colhead* col = left.part.first_col; col != nullptr; col = col->next)
         {
             index[col->col] = nullptr;
@@ -352,7 +359,31 @@ static int multiplyGroup(const Matrix* A, const Matrix& B, ProductColumn* group,
     }
 }
 
-static int buildProduct(const Matrix* A, const Matrix* B, Matrix* temp, int width,
+// Обнуляем только использованную часть буфера. В следующей группе
+// эти же ячейки будут накапливать значения других столбцов.
+static int writeGroup(MatrixWriter& writer, ProductColumn* group, int count, Clock::time_point deadline)
+{
+    for (int j = 0; j < count; ++j)
+    {
+        if (Clock::now() >= deadline)
+        {
+            return TIME_LIMIT;
+        }
+        ProductColumn& out = group[j];
+        for (int row = out.first; row <= out.last; ++row)
+        {
+            int code = appendResult(writer, row, out.col, out.sums[row]);
+            if (code != OK)
+            {
+                return code;
+            }
+            out.sums[row] = 0;
+        }
+    }
+    return OK;
+}
+
+static int buildProduct(const Matrix* A, const Matrix* B, MatrixWriter& writer, int width,
                         Clock::time_point deadline)
 {
     std::unique_ptr<const Colhead*[]> index(new (std::nothrow) const Colhead*[A->cols]());
@@ -369,8 +400,6 @@ static int buildProduct(const Matrix* A, const Matrix* B, Matrix* temp, int widt
     }
 
     MatrixReader right(B);
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
     while (true)
     {
         if (Clock::now() >= deadline)
@@ -383,6 +412,8 @@ static int buildProduct(const Matrix* A, const Matrix* B, Matrix* temp, int widt
             return code;
         }
 
+        // Группа не выходит за границу загруженной порции B. До конца
+        // расчёта все ссылки на её узлы должны оставаться действительными.
         int count = 0;
         while (count < width && right.column != nullptr)
         {
@@ -397,27 +428,13 @@ static int buildProduct(const Matrix* A, const Matrix* B, Matrix* temp, int widt
         }
 
         code = multiplyGroup(A, *right.data, group.get(), count, index.get(), deadline);
+        if (code == OK)
+        {
+            code = writeGroup(writer, group.get(), count, deadline);
+        }
         if (code != OK)
         {
             return code;
-        }
-
-        for (int j = 0; j < count; j++)
-        {
-            ProductColumn& out = group[j];
-            if (Clock::now() >= deadline)
-            {
-                return TIME_LIMIT;
-            }
-            for (int row = out.first; row <= out.last; row++)
-            {
-                code = appendResult(temp, row, out.col, out.sums[row], lastCol, lastNode);
-                if (code != OK)
-                {
-                    return code;
-                }
-                out.sums[row] = 0;
-            }
         }
     }
 }
@@ -429,8 +446,7 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result,
     {
         return INVALID_MATRIX;
     }
-    if (A->rows < 1 || A->rows > 100000 || A->cols < 1 || A->cols > 100000 ||
-        B->rows < 1 || B->rows > 100000 || B->cols < 1 || B->cols > 100000)
+    if (!validSize(A->rows, A->cols) || !validSize(B->rows, B->cols))
     {
         return INVALID_SIZE;
     }
@@ -447,48 +463,68 @@ int multiplyMatrices(const Matrix* A, const Matrix* B, Matrix*& result,
         return TOO_DENSE;
     }
 
-    Clock::time_point deadline = Clock::now() + std::chrono::seconds(operationSeconds);
-    Matrix* temp = nullptr;
-    int code = createMatrix(A->rows, B->cols, temp);
-    if (code != OK)
-    {
-        return code;
-    }
+    const auto deadline = Clock::now() + operationTime;
     if (A->nonZeroCount == 0 || B->nonZeroCount == 0)
     {
-        return completeOperation(temp, result, OK, deadline);
+        return createMatrix(A->rows, B->cols, result);
     }
 
-    int width = 1;
-    long long columnBytes = A->rows * sizeof(double);
-    long long budget = std::min(256LL * 1024 * 1024, workspaceBytes() / 2);
+    // Если A на диске, считаем несколько столбцов за один проход по файлу.
+    // На суммы отводим не больше половины доступной памяти и не более 256 МиБ.
+    const long long columnBytes = A->rows * sizeof(double);
+    const long long budget = std::min(256LL * 1024 * 1024, workspaceBytes() / 2);
     if (budget < columnBytes)
     {
-        deleteMatrix(temp);
         return RESOURCES_ERROR;
     }
+    int width = 1;
     if (A->file != nullptr)
     {
         width = std::min(B->cols, static_cast<int>(budget / columnBytes));
     }
 
     long long products = 0;
-    code = estimateProduct(A, B, products, deadline);
-    if (code == OK && products > 0)
+    int code = estimateProduct(A, B, products, deadline);
+    if (code != OK)
     {
-        long long cells = static_cast<long long>(A->rows) * B->cols;
-        code = prepareStorage(temp, std::min(cells, products), false, width * columnBytes);
-        if (code == OK)
-        {
-            temp->checkResultSize = true;
-            temp->confirm = confirm;
-            code = buildProduct(A, B, temp, width, deadline);
-        }
+        return code;
     }
-    return completeOperation(temp, result, code, deadline);
+    if (Clock::now() >= deadline)
+    {
+        return TIME_LIMIT;
+    }
+    if (products == 0)
+    {
+        return createMatrix(A->rows, B->cols, result);
+    }
+
+    MatrixWriter writer;
+    const long long cells = cellCount(A->rows, B->cols);
+    code = writer.start(A->rows, B->cols, std::min(cells, products), false, width * columnBytes);
+    if (code != OK)
+    {
+        return code;
+    }
+    writer.matrix->checkResultSize = true;
+    writer.matrix->confirm = confirm;
+
+    code = buildProduct(A, B, writer, width, deadline);
+    if (code != OK)
+    {
+        return code;
+    }
+    return finishOperation(writer, result, deadline);
 }
 
-// При n ненулевых элементах обратимая матрица имеет ровно один узел в каждой строке и столбце.
+// -------------------- Обратная матрица --------------------
+
+constexpr int inverseLimit = 10000;  // максимальный порядок для плотного разложения
+constexpr int blockSize = 64;        // число столбцов, разбираемых за один шаг
+constexpr int inverseWidth = 128;    // число одновременно решаемых систем
+
+// Если у квадратной матрицы порядка n всего n ненулевых элементов,
+// для обратимости в каждой строке и каждом столбце нужен ровно один узел.
+// Тогда для A[i,j] = a достаточно записать в обратную матрицу [j,i] = 1/a.
 static int invertSingleEntries(const Matrix* A, Matrix*& result, Clock::time_point deadline)
 {
     int n = A->rows;
@@ -516,6 +552,7 @@ static int invertSingleEntries(const Matrix* A, Matrix*& result, Clock::time_poi
             return DEGENERATE_MATRIX;
         }
         Node* node = getFirstNode(*reader.data, reader.column);
+        // Повторная строка означает, что другая строка останется пустой.
         if (node == nullptr || node->next != INVALID_NODE || values[node->row] != 0)
         {
             return DEGENERATE_MATRIX;
@@ -525,26 +562,29 @@ static int invertSingleEntries(const Matrix* A, Matrix*& result, Clock::time_poi
         reader.column = reader.column->next;
     }
 
-    Matrix* temp = nullptr;
-    int code = createMatrix(n, n, temp);
-    if (code == OK)
+    MatrixWriter writer;
+    int code = writer.start(n, n, n);
+    if (code != OK)
     {
-        code = prepareStorage(temp, n);
+        return code;
     }
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
-    for (int j = 0; j < n && code == OK; j++)
+    for (int j = 0; j < n; ++j)
     {
         if (Clock::now() >= deadline)
         {
-            code = TIME_LIMIT;
-            break;
+            return TIME_LIMIT;
         }
-        code = appendResult(temp, columns[j], j, values[j], lastCol, lastNode);
+        code = appendResult(writer, columns[j], j, values[j]);
+        if (code != OK)
+        {
+            return code;
+        }
     }
-    return completeOperation(temp, result, code, deadline);
+    return finishOperation(writer, result, deadline);
 }
 
+// В общем случае разложение может заполнить исходные нули. Переносим
+// элементы в сплошной массив и находим наибольший модуль для оценки погрешности.
 static int readForLU(const Matrix* A, double* lu, double& scale, Clock::time_point deadline)
 {
     MatrixReader reader(A);
@@ -572,7 +612,8 @@ static int readForLU(const Matrix* A, double* lu, double& scale, Clock::time_poi
     }
 }
 
-// Вычитаем вклад уже рассчитанных строк в текущую строку.
+// Вычитаем из строки линейную комбинацию ранее рассчитанных строк.
+// stride — расстояние между началами соседних строк в исходном массиве.
 static void updateRow(double* row, const double* factors, const double* source,
                       int stride, int count, int width)
 {
@@ -590,6 +631,41 @@ static void updateRow(double* row, const double* factors, const double* source,
     }
 }
 
+// Для устойчивости выбираем наибольший по модулю элемент в оставшейся
+// части столбца. Перестановку строк запоминаем для правой части системы.
+static int choosePivot(double* lu, int* order, int n, int k, double tolerance)
+{
+    int pivot = k;
+    for (int i = k + 1; i < n; i++)
+    {
+        if (std::fabs(lu[i * n + k]) > std::fabs(lu[pivot * n + k]))
+        {
+            pivot = i;
+        }
+    }
+
+    double value = lu[pivot * n + k];
+    if (value == 0)
+    {
+        return DEGENERATE_MATRIX;
+    }
+    if (!std::isfinite(value) || std::fabs(value) <= tolerance)
+    {
+        return NUMERIC_ERROR;
+    }
+    if (pivot != k)
+    {
+        for (int j = 0; j < n; j++)
+        {
+            std::swap(lu[k * n + j], lu[pivot * n + j]);
+        }
+        std::swap(order[k], order[pivot]);
+    }
+    return OK;
+}
+
+// Строим разложение P·A = L·U. Под диагональю храним множители L,
+// на диагонали и выше — U. Единицы на диагонали L хранить не нужно.
 static int decomposeLU(double* lu, int* order, int n, double scale, Clock::time_point deadline)
 {
     for (int i = 0; i < n; i++)
@@ -597,7 +673,9 @@ static int decomposeLU(double* lu, int* order, int n, double scale, Clock::time_
         order[i] = i;
     }
 
-    double tolerance = scale * n * std::numeric_limits<double>::epsilon();
+    // Порог зависит от масштаба исходных чисел. Деление на слишком малый
+    // ведущий элемент усилило бы ошибки округления.
+    const double tolerance = scale * n * std::numeric_limits<double>::epsilon();
     for (int start = 0; start < n; start += blockSize)
     {
         int end = std::min(start + blockSize, n);
@@ -608,37 +686,17 @@ static int decomposeLU(double* lu, int* order, int n, double scale, Clock::time_
             {
                 return TIME_LIMIT;
             }
-            int pivot = k;
-            for (int i = k + 1; i < n; i++)
+            int code = choosePivot(lu, order, n, k, tolerance);
+            if (code != OK)
             {
-                if (std::fabs(lu[i * n + k]) > std::fabs(lu[pivot * n + k]))
-                {
-                    pivot = i;
-                }
+                return code;
             }
 
-            double value = lu[pivot * n + k];
-            if (value == 0)
-            {
-                return DEGENERATE_MATRIX;
-            }
-            if (!std::isfinite(value) || std::fabs(value) <= tolerance)
-            {
-                return NUMERIC_ERROR;
-            }
-            if (pivot != k)
-            {
-                for (int j = 0; j < n; j++)
-                {
-                    std::swap(lu[k * n + j], lu[pivot * n + j]);
-                }
-                std::swap(order[k], order[pivot]);
-            }
-
+            // Обнуляем элементы под диагональю. Их места займут множители L.
             for (int i = k + 1; i < n; i++)
             {
                 double* row = lu + i * n;
-                row[k] /= value;
+                row[k] /= lu[k * n + k];
                 if (row[k] == 0)
                 {
                     continue;
@@ -669,20 +727,69 @@ static int decomposeLU(double* lu, int* order, int n, double scale, Clock::time_
     return OK;
 }
 
-static int inverseColumns(const double* lu, const int* order, Matrix* temp, Clock::time_point deadline)
+// Прямой ход решает L·Y = P, обратный — U·X = Y.
+// Обрабатываем сразу несколько правых частей, чтобы повторно использовать строки LU.
+static int solveColumns(const double* lu, double* x, int n, int width, Clock::time_point deadline)
 {
-    int n = temp->rows;
+    // Прямой ход для нескольких столбцов единичной матрицы.
+    for (int start = 0; start < n; start += blockSize)
+    {
+        int end = std::min(start + blockSize, n);
+        for (int i = start + 1; i < n; i++)
+        {
+            if (i % 256 == 0 && Clock::now() >= deadline)
+            {
+                return TIME_LIMIT;
+            }
+            int count = std::min(i, end) - start;
+            updateRow(x + i * width, lu + i * n + start,
+                      x + start * width, width, count, width);
+        }
+    }
+
+    // Обратный ход. Внутри группы начинаем с последней строки.
+    for (int end = n; end > 0; end -= blockSize)
+    {
+        int start = std::max(0, end - blockSize);
+        for (int i = end - 1; i >= 0; i--)
+        {
+            if (i % 256 == 0 && Clock::now() >= deadline)
+            {
+                return TIME_LIMIT;
+            }
+            double* row = x + i * width;
+            int first = std::max(start, i + 1);
+            if (first < end)
+            {
+                updateRow(row, lu + i * n + first, x + first * width,
+                          width, end - first, width);
+            }
+            if (i >= start)
+            {
+                for (int j = 0; j < width; j++)
+                {
+                    row[j] /= lu[i * n + i];
+                }
+            }
+        }
+    }
+    return OK;
+}
+
+static int inverseColumns(const double* lu, const int* order, MatrixWriter& writer,
+                          Clock::time_point deadline)
+{
+    const int n = writer.matrix->rows;
     std::unique_ptr<double[]> x(new (std::nothrow) double[n * inverseWidth]);
     if (!x)
     {
         return MEMORY_ERROR;
     }
 
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
     for (int col = 0; col < n; col += inverseWidth)
     {
         int width = std::min(inverseWidth, n - col);
+        // Берём очередные столбцы единичной матрицы с учётом перестановок P.
         std::fill_n(x.get(), n * width, 0.0);
         for (int i = 0; i < n; i++)
         {
@@ -693,47 +800,10 @@ static int inverseColumns(const double* lu, const int* order, Matrix* temp, Cloc
             }
         }
 
-        // Прямой ход для нескольких столбцов единичной матрицы.
-        for (int start = 0; start < n; start += blockSize)
+        int code = solveColumns(lu, x.get(), n, width, deadline);
+        if (code != OK)
         {
-            int end = std::min(start + blockSize, n);
-            for (int i = start + 1; i < n; i++)
-            {
-                if (i % 256 == 0 && Clock::now() >= deadline)
-                {
-                    return TIME_LIMIT;
-                }
-                int count = std::min(i, end) - start;
-                updateRow(x.get() + i * width, lu + i * n + start,
-                          x.get() + start * width, width, count, width);
-            }
-        }
-
-        // Обратный ход. Внутри группы начинаем с последней строки.
-        for (int end = n; end > 0; end -= blockSize)
-        {
-            int start = std::max(0, end - blockSize);
-            for (int i = end - 1; i >= 0; i--)
-            {
-                if (i % 256 == 0 && Clock::now() >= deadline)
-                {
-                    return TIME_LIMIT;
-                }
-                double* row = x.get() + i * width;
-                int first = std::max(start, i + 1);
-                if (first < end)
-                {
-                    updateRow(row, lu + i * n + first, x.get() + first * width,
-                              width, end - first, width);
-                }
-                if (i >= start)
-                {
-                    for (int j = 0; j < width; j++)
-                    {
-                        row[j] /= lu[i * n + i];
-                    }
-                }
-            }
+            return code;
         }
 
         for (int j = 0; j < width; j++)
@@ -744,7 +814,7 @@ static int inverseColumns(const double* lu, const int* order, Matrix* temp, Cloc
             }
             for (int i = 0; i < n; i++)
             {
-                int code = appendResult(temp, i, col + j, x[i * width + j], lastCol, lastNode);
+                code = appendResult(writer, i, col + j, x[i * width + j]);
                 if (code != OK)
                 {
                     return code;
@@ -774,12 +844,14 @@ int invertMatrix(const Matrix* A, Matrix*& result, ConfirmLargeResult confirm)
         return TOO_DENSE;
     }
 
-    Clock::time_point deadline = Clock::now() + std::chrono::seconds(operationSeconds);
+    const auto deadline = Clock::now() + operationTime;
     int n = A->rows;
-    if (n < 1 || n > 100000)
+    if (!validSize(n, n))
     {
         return INVALID_SIZE;
     }
+    // Меньше n узлов означает хотя бы одну пустую строку. Ровно n узлов
+    // позволяют проверить обратимость без выделения массива n × n.
     if (A->nonZeroCount == n)
     {
         return invertSingleEntries(A, result, deadline);
@@ -788,7 +860,9 @@ int invertMatrix(const Matrix* A, Matrix*& result, ConfirmLargeResult confirm)
     {
         return DEGENERATE_MATRIX;
     }
-    long long cells = static_cast<long long>(n) * n;
+
+    // До выделения памяти учитываем разложение, перестановки и рабочие столбцы.
+    const long long cells = cellCount(n, n);
     long long columnBytes = static_cast<long long>(n) * inverseWidth * sizeof(double);
     long long bytes = cells * sizeof(double) + n * sizeof(int) + columnBytes;
     if (n > inverseLimit || bytes > workspaceBytes())
@@ -814,17 +888,19 @@ int invertMatrix(const Matrix* A, Matrix*& result, ConfirmLargeResult confirm)
         return code;
     }
 
-    Matrix* temp = nullptr;
-    code = createMatrix(n, n, temp);
-    if (code == OK)
+    MatrixWriter writer;
+    code = writer.start(n, n, cells, false, columnBytes);
+    if (code != OK)
     {
-        temp->checkResultSize = true;
-        temp->confirm = confirm;
-        code = prepareStorage(temp, cells, false, columnBytes);
+        return code;
     }
-    if (code == OK)
+    writer.matrix->checkResultSize = true;
+    writer.matrix->confirm = confirm;
+
+    code = inverseColumns(lu.get(), order.get(), writer, deadline);
+    if (code != OK)
     {
-        code = inverseColumns(lu.get(), order.get(), temp, deadline);
+        return code;
     }
-    return completeOperation(temp, result, code, deadline);
+    return finishOperation(writer, result, deadline);
 }

@@ -56,6 +56,8 @@ int MatrixModel::load(int index)
     auto part = std::make_unique<MatrixReader>(source.get());
     if (index > 0)
     {
+        // Конец предыдущей порции служит закладкой. Можно вернуться на страницу,
+        // не перечитывая файл с начала.
         const Bookmark& start = pages[index - 1];
         part->position = start.position;
         part->loaded = start.loaded;
@@ -191,6 +193,8 @@ QVariant MatrixModel::data(const QModelIndex& index, int role) const
     int col = index.column();
     int k = col;
 
+    // В списке номер строки задаёт позицию узла. В компактной таблице
+    // восстанавливаем исходную координату по списку непустых строк.
     if (list)
     {
         row += list_offset();
@@ -266,6 +270,8 @@ const Node* MatrixModel::find_node(const Column& col, int row) const
     return node;
 }
 
+// За один проход запоминаем начало каждого столбца в списке узлов
+// и отмечаем строки, которые нужно оставить в компактной таблице.
 void MatrixModel::build_index()
 {
     rows.reserve(source->rows);

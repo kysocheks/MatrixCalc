@@ -3,9 +3,9 @@ QMainWindow, QDialog { background: #252f39; }
 #sidebar { background: #28323e; border-right: 1px solid #3b4856; }
 #card, #stats { background: #2c3844; border: 1px solid #3b4856; border-radius: 12px; }
 
+QPushButton QLabel { color: #b4c0cf; }
 QLabel#muted { color: #b4c0cf; font-size: 14px; }
-QLabel#symbol { font-size: 28px; font-weight: 500; }
-QLabel#caption { color: #b4c0cf; }
+QLabel#symbol { color: #f4f7fc; font-size: 28px; font-weight: 500; }
 QLabel#fullValue
 {
     background: #4296ff;
@@ -51,7 +51,7 @@ QPushButton[primary="true"], QPushButton:checked, QPushButton:pressed
 }
 QPushButton[primary="true"]:hover { background: #327edc; }
 QPushButton[primary="true"]:disabled { background: #316397; color: #adbbca; border: none; }
-QPushButton#calculate { border-radius: 10px; font-size: 32px; }
+QPushButton[text="="] { border-radius: 10px; font-size: 32px; }
 
 QTableView
 {

@@ -1,89 +1,114 @@
 #include "matrix_controller.h"
 #include "error_codes.h"
+#include "progress.h"
 #include "../memory_control(4)/memory_control.h"
 
 #include <algorithm>
-#include <memory>
-#include <limits>
-#include <random>
-#include <fstream>
-#include <filesystem>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <new>
+#include <random>
 
-#include "progress.h"
+// -------------------- Ручной ввод --------------------
 
-static bool entryBefore(const Entry* a, const Entry* b)
+static bool entryBefore(const Entry& a, const Entry& b)
 {
-    if (a->col == b->col)
+    if (a.col == b.col)
     {
-        return a->row < b->row;
+        return a.row < b.row;
     }
-    return a->col < b->col;
+    return a.col < b.col;
 }
 
-// В файл пишем по порядку. При ручном вводе столбцы могут идти вразнобой.
-static int writeUnsorted(Matrix* matrix, const Entry* entries, int count)
+static int addEntry(MatrixWriter& writer, const Entry& entry)
 {
-    std::unique_ptr<int[]> sizes(new (std::nothrow) int[matrix->cols]());
+    const Matrix& matrix = *writer.matrix;
+    if (entry.row < 0 || entry.row >= matrix.rows || entry.col < 0 || entry.col >= matrix.cols)
+    {
+        return INVALID_SIZE;
+    }
+    if (!fitsFloat(entry.value))
+    {
+        return INVALID_ARGUMENT;
+    }
+
+    // При вводе по порядку сразу дописываем узел. Если пользователь вернулся
+    // к предыдущей строке или столбцу, ищем место в уже построенном списке.
+    const Colhead* last = writer.lastCol;
+    if (last == nullptr || entry.col > last->col ||
+        (entry.col == last->col && entry.row > writer.lastNode->row))
+    {
+        return writer.append(entry.row, entry.col, static_cast<float>(entry.value));
+    }
+    if (entry.col == last->col && entry.row == writer.lastNode->row)
+    {
+        return DUPLICATE_ELEMENT;
+    }
+    return insertElement(writer.matrix, entry.row, entry.col, entry.value);
+}
+
+// В файл можно только дописывать. Делим ввод на группы целых столбцов
+// и сортируем указатели внутри каждой группы, не меняя массив пользователя.
+static int writeUnsorted(MatrixWriter& writer, const Entry* entries, int count)
+{
+    const Matrix& matrix = *writer.matrix;
+    std::unique_ptr<int[]> sizes(new (std::nothrow) int[matrix.cols]());
     if (!sizes)
     {
         return MEMORY_ERROR;
     }
-    for (int i = 0; i < count; i++)
+
+    // Считаем элементы в каждом столбце, чтобы заранее знать размер группы.
+    for (int i = 0; i < count; ++i)
     {
         int col = entries[i].col;
-        if (col < 0 || col >= matrix->cols)
+        if (col < 0 || col >= matrix.cols)
         {
             return INVALID_SIZE;
         }
-        sizes[col]++;
-        if (sizes[col] > matrix->rows)
+        if (++sizes[col] > matrix.rows)
         {
             return DUPLICATE_ELEMENT;
         }
     }
 
-    int capacity = std::min(count, partSize);
+    const int capacity = std::min(count, partSize);
     std::unique_ptr<const Entry*[]> order(new (std::nothrow) const Entry*[capacity]);
     if (!order)
     {
         return MEMORY_ERROR;
     }
 
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
     int first = 0;
-    while (first < matrix->cols)
+    while (first < matrix.cols)
     {
+        // Любой столбец помещается целиком, поскольку partSize больше числа строк.
         int end = first;
         int size = 0;
-        while (end < matrix->cols && size + sizes[end] <= capacity)
+        while (end < matrix.cols && size + sizes[end] <= capacity)
         {
             size += sizes[end];
-            end++;
+            ++end;
         }
 
         int used = 0;
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < count; ++i)
         {
             if (entries[i].col >= first && entries[i].col < end)
             {
                 order[used++] = &entries[i];
             }
         }
-        std::sort(order.get(), order.get() + used, entryBefore);
-        for (int i = 0; i < used; i++)
+        std::sort(order.get(), order.get() + used, [](const Entry* a, const Entry* b)
         {
-            const Entry& entry = *order[i];
-            if (i > 0 && !entryBefore(order[i - 1], order[i]))
-            {
-                return DUPLICATE_ELEMENT;
-            }
-            if (!std::isfinite(entry.value) || std::fabs(entry.value) > std::numeric_limits<float>::max())
-            {
-                return INVALID_ARGUMENT;
-            }
-            int code = appendElement(matrix, entry.row, entry.col, static_cast<float>(entry.value), lastCol, lastNode);
+            return entryBefore(*a, *b);
+        });
+
+        for (int i = 0; i < used; ++i)
+        {
+            int code = addEntry(writer, *order[i]);
             if (code != OK)
             {
                 return code;
@@ -107,76 +132,46 @@ int MatrixController::buildMatrix(
     {
         return INVALID_ARGUMENT;
     }
-    if (expected != count || count < 0 || count > static_cast<long long>(rows) * cols / 10)
+    if (!validSize(rows, cols) || expected != count || count < 0 || count > inputLimit(rows, cols))
     {
         return INVALID_SIZE;
     }
 
-    Matrix* matrix = nullptr;
-    int code = createMatrix(rows, cols, matrix);
-    if (code == OK)
-    {
-        code = prepareStorage(matrix, count);
-    }
-
-    bool sorted = true;
-    if (code == OK && matrix->file != nullptr)
-    {
-        for (int i = 1; i < count; i++)
-        {
-            if (entryBefore(&entries[i], &entries[i - 1]))
-            {
-                code = writeUnsorted(matrix, entries, static_cast<int>(count));
-                sorted = false;
-                break;
-            }
-        }
-    }
-
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
-    for (long long i = 0; sorted && i < count && code == OK; i++)
-    {
-        const Entry& entry = entries[i];
-        if (entry.row < 0 || entry.row >= rows || entry.col < 0 || entry.col >= cols)
-        {
-            code = INVALID_SIZE;
-        }
-        else if (!std::isfinite(entry.value) || std::fabs(entry.value) > std::numeric_limits<float>::max())
-        {
-            code = INVALID_ARGUMENT;
-        }
-        else if (lastCol != nullptr && entry.col == lastCol->col && entry.row == lastNode->row)
-        {
-            code = DUPLICATE_ELEMENT;
-        }
-        else if (lastCol == nullptr || entry.col > lastCol->col ||
-                 (entry.col == lastCol->col && entry.row > lastNode->row))
-        {
-            code = appendElement(matrix, entry.row, entry.col, static_cast<float>(entry.value), lastCol, lastNode);
-        }
-        else
-        {
-            code = insertElement(matrix, entry.row, entry.col, entry.value);
-        }
-    }
-
-    if (code == OK)
-    {
-        code = finishStorage(matrix);
-    }
+    MatrixWriter writer;
+    int code = writer.start(rows, cols, count);
     if (code != OK)
     {
-        deleteMatrix(matrix);
+        return code;
+    }
+
+    // В памяти можем вставлять элементы в середину списка. Для файла
+    // сортировка нужна только тогда, когда нарушен порядок координат.
+    if (writer.matrix->file != nullptr && count > 1 &&
+        !std::is_sorted(entries, entries + count, entryBefore))
+    {
+        code = writeUnsorted(writer, entries, static_cast<int>(count));
     }
     else
     {
-        result = matrix;
+        for (long long i = 0; i < count && code == OK; ++i)
+        {
+            code = addEntry(writer, entries[i]);
+        }
     }
-    return code;
+
+    if (code != OK)
+    {
+        return code;
+    }
+    return writer.finish(result);
 }
 
-int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& result)
+// -------------------- Загрузка из файла --------------------
+
+int MatrixController::loadMatrixFromFile(
+    const std::string& filename,
+    Matrix*& result
+)
 {
     if (result != nullptr)
     {
@@ -197,11 +192,11 @@ int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& r
     }
 
     // Результат операции может содержать больше 10% ненулевых элементов.
-    if (rows < 1 || rows > 100000 || cols < 1 || cols > 100000 ||
-        expected < 0 || expected > static_cast<long long>(rows) * cols)
+    if (!validSize(rows, cols) || expected < 0 || expected > cellCount(rows, cols))
     {
         return INVALID_SIZE;
     }
+
     // После заголовка столбцы начинаются с новой строки.
     char ch;
     while (file.get(ch) && ch != '\n')
@@ -214,196 +209,168 @@ int MatrixController::loadMatrixFromFile(const std::string& filename, Matrix*& r
     return loadMatrixDirect(rows, cols, expected, file, result);
 }
 
-// Случайная дробь для выбора позиции
-static double randomOpen01(std::mt19937_64& gen)
-{
-    unsigned long long value = 0;
-    while (value == 0)
-    {
-        value = gen() >> 11;
-    }
+// -------------------- Случайное заполнение --------------------
 
-    // 53 бита: исключаем ноль и не достигаем единицы
-    return static_cast<double>(value) / 9007199254740992.0;
+// Берём 53 значащих бита для double. Исключаем оба конца интервала (0, 1),
+// чтобы логарифм был определён, а выбранная позиция не вышла за границы.
+static double randomOpen01(std::mt19937_64& generator)
+{
+    uint64_t bits = 0;
+    while (bits == 0)
+    {
+        bits = generator() >> 11;
+    }
+    return static_cast<double>(bits) / static_cast<double>(1ULL << 53);
 }
 
-// Пропускаем gap пустых позиций перед следующим элементом.
-// N - оставшиеся позиции, n - оставшиеся элементы, index - текущая позиция.
-static void generateNextPosition(
-    long long& N,
-    long long& n,
-    long long& index,
-    std::mt19937_64& gen
-)
+// Если оставшаяся часть заполнена плотнее 10%, пропуски обычно короткие.
+// Доля пустых ячеек даёт вероятность пропустить первую позицию. Для двух
+// пропусков подряд умножаем её на долю пустых после первого пропуска и т. д.
+static long long denseGap(long long cells, long long remaining, std::mt19937_64& generator)
 {
+    const double sample = randomOpen01(generator);
     long long gap = 0;
-    if (n == 1)
+    double probability = static_cast<double>(cells - remaining) / cells;
+    while (probability > sample)
     {
-        gap = static_cast<long long>(N * randomOpen01(gen));
-
-        if (gap >= N)
-        {
-            gap = N - 1;
-        }
+        ++gap;
+        probability *= static_cast<double>(cells - remaining - gap) / (cells - gap);
     }
-    else if (n > N / 10)
-    {
-        // Если оставшиеся позиции заполнены плотно, выбираем последовательным проходом
-        double value = randomOpen01(gen);
-        double quotient = static_cast<double>(N - n) / static_cast<double>(N);
+    return gap;
+}
 
-        while (quotient > value)
-        {
-            gap++;
-            quotient *= static_cast<double>(N - n - gap) /
-                        static_cast<double>(N - gap);
-        }
+// Для редких элементов сразу выбираем длину пропуска с приближённым
+// распределением. Быстрая проверка позволяет принять часть вариантов сразу.
+// В остальных случаях уточняем вероятность через произведение дробей.
+static bool acceptGap(long long cells, long long remaining, long long gap, double sample, double scale)
+{
+    const long long limitGap = cells - remaining + 1;
+    const double left = std::exp(std::log(sample) / (remaining - 1));
+    const double right = static_cast<double>(limitGap - gap) / limitGap * scale;
+    if (left < right)
+    {
+        return true;
+    }
+
+    // Сокращаем общие множители. Остаётся не более min(gap, remaining - 1) дробей.
+    long long bottom;
+    long long limit;
+    if (gap < remaining - 1)
+    {
+        bottom = cells - remaining;
+        limit = cells - gap;
     }
     else
     {
-        const long long limitGap = N - n + 1;
-        const double ratio = static_cast<double>(limitGap) / static_cast<double>(N);
-        bool generated = false;
-
-        while (!generated)
-        {
-            double V = std::exp(std::log(randomOpen01(gen)) / static_cast<double>(n));
-            double X = static_cast<double>(N) * (1.0 - V);
-            gap = static_cast<long long>(X);
-
-            // После пропуска должно хватить места оставшимся элементам
-            if (gap >= limitGap)
-            {
-                continue;
-            }
-
-            // Первая проверка позиции
-            double y = randomOpen01(gen) / ratio;
-            double lhs = std::exp(std::log(y) / static_cast<double>(n - 1));
-            double scale = static_cast<double>(N) / (static_cast<double>(N) - X);
-            double rhs = static_cast<double>(limitGap - gap) / static_cast<double>(limitGap) * scale;
-
-            if (lhs < rhs)
-            {
-                generated = true;
-            }
-            else
-            {
-                // Вторая проверка позиции
-                long long bottom;
-                long long limit;
-
-                if (n - 1 > gap)
-                {
-                    bottom = N - n;
-                    limit = N - gap;
-                }
-                else
-                {
-                    bottom = N - gap - 1;
-                    limit = limitGap;
-                }
-
-                double logProduct = std::log(y);
-
-                long long top = N - 1;
-
-                while (top >= limit && bottom > 0)
-                {
-                    logProduct += std::log(static_cast<double>(top) / static_cast<double>(bottom));
-                    bottom--;
-                    top--;
-                }
-
-                double left = logProduct / static_cast<double>(n - 1);
-                double right = std::log(scale);
-
-                if (left < right)
-                {
-                    generated = true;
-                }
-            }
-        }
+        bottom = cells - gap - 1;
+        limit = limitGap;
     }
 
-    index += gap;
-    N -= gap + 1;
-    n--;
+    // Вместо длинного произведения складываем логарифмы, чтобы избежать переполнения.
+    double logProduct = std::log(sample);
+    for (long long top = cells - 1; top >= limit && bottom > 0; --top)
+    {
+        logProduct += std::log(static_cast<double>(top) / bottom);
+        --bottom;
+    }
+    return logProduct / (remaining - 1) < std::log(scale);
 }
 
-int MatrixController::generateMatrix(int rows, int cols, long long count, Matrix*& result)
+// Выбираем число пустых ячеек перед следующим узлом без повторного выбора
+// уже занятых координат. cells и remaining относятся к необработанной части.
+static long long chooseGap(long long cells, long long remaining, std::mt19937_64& generator)
+{
+    if (remaining == 1)
+    {
+        long long gap = static_cast<long long>(cells * randomOpen01(generator));
+        return std::min(gap, cells - 1);
+    }
+    if (remaining > cells / 10)
+    {
+        return denseGap(cells, remaining, generator);
+    }
+
+    const long long limitGap = cells - remaining + 1;
+    const double ratio = static_cast<double>(limitGap) / cells;
+    while (true)
+    {
+        const double fraction = std::exp(std::log(randomOpen01(generator)) / remaining);
+        const double position = cells * (1.0 - fraction);
+        const long long gap = static_cast<long long>(position);
+        if (gap >= limitGap)
+        {
+            // После такого пропуска все оставшиеся элементы уже не поместятся.
+            continue;
+        }
+
+        const double sample = randomOpen01(generator) / ratio;
+        const double scale = cells / (cells - position);
+        if (acceptGap(cells, remaining, gap, sample, scale))
+        {
+            return gap;
+        }
+    }
+}
+
+int MatrixController::generateMatrix(
+    int rows,
+    int cols,
+    long long count,
+    Matrix*& result
+)
 {
     if (result != nullptr)
     {
         return INVALID_ARGUMENT;
     }
-
-    long long total = static_cast<long long>(rows) * cols;
-    if (count < 0 || count > total / 10)
+    if (!validSize(rows, cols) || count < 0 || count > inputLimit(rows, cols))
     {
         return INVALID_SIZE;
     }
-
-    Matrix* matrix = nullptr;
-    int code = createMatrix(rows, cols, matrix);
-    if (code != OK)
-    {
-        return code;
-    }
-
     if (count == 0)
     {
-        result = matrix;
-        return OK;
+        return createMatrix(rows, cols, result);
     }
 
-    code = prepareStorage(matrix, count);
+    MatrixWriter writer;
+    int code = writer.start(rows, cols, count);
     if (code != OK)
     {
-        deleteMatrix(matrix);
         return code;
     }
 
-    std::random_device rd;
-    std::mt19937_64 gen(rd());
-    std::uniform_real_distribution<float> valueDist(-100.0f, 100.0f);
-    Colhead* lastCol = nullptr;
-    Node* lastNode = nullptr;
-    long long positions = total;
-    long long remaining = count;
+    std::random_device seed;
+    std::mt19937_64 generator(seed());
+    std::uniform_real_distribution<float> distribution(-100.0f, 100.0f);
+
+    // Мысленно записываем столбцы друг за другом. Например, при 5 строках
+    // позиция 7 соответствует строке 2 столбца 1 в нумерации с нуля.
+    const long long total = cellCount(rows, cols);
     long long index = 0;
-
-    while (remaining > 0 && code == OK)
+    for (long long remaining = count; remaining > 0; --remaining)
     {
-        generateNextPosition(positions, remaining, index, gen);
-        int col = static_cast<int>(index / rows);
-        int row = static_cast<int>(index % rows);
-        float value = valueDist(gen);
-        while (value == 0.0f)
-        {
-            value = valueDist(gen);
-        }
+        index += chooseGap(total - index, remaining, generator);
+        const int col = static_cast<int>(index / rows);
+        const int row = static_cast<int>(index % rows);
 
-        code = appendElement(matrix, row, col, value, lastCol, lastNode);
-        index++;
-        long long generated = matrix->nonZeroCount;
-        if (code == OK && (generated % 1000000 == 0 || generated == count))
+        float value;
+        do
+        {
+            value = distribution(generator);
+        } while (value == 0.0f);
+
+        code = writer.append(row, col, value);
+        if (code != OK)
+        {
+            return code;
+        }
+        ++index;
+
+        const long long generated = writer.matrix->nonZeroCount;
+        if (generated % progressStep == 0 || generated == count)
         {
             printProgress("[Генерация]", generated, count);
         }
     }
-
-    if (code == OK)
-    {
-        code = finishStorage(matrix);
-    }
-    if (code != OK)
-    {
-        deleteMatrix(matrix);
-    }
-    else
-    {
-        result = matrix;
-    }
-    return code;
+    return writer.finish(result);
 }

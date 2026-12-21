@@ -33,7 +33,7 @@ bool show_message(QWidget* parent, const QString& title, const QString& text, bo
 
     QHBoxLayout* actions = new QHBoxLayout;
     actions->addStretch();
-    QPushButton* ok = primary_button(question ? "Продолжить" : "Понятно", "ok");
+    QPushButton* ok = primary_button(question ? "Продолжить" : "Понятно");
     if (question)
     {
         QPushButton* cancel = new QPushButton("Отмена");
@@ -74,24 +74,16 @@ QLabel* make_label(const QString& text, const QString& name)
     return label;
 }
 
-QPushButton* make_button(const QString& text, const QString& name)
+QPushButton* primary_button(const QString& text)
 {
     QPushButton* button = new QPushButton(text);
-    button->setObjectName(name);
-    return button;
-}
-
-QPushButton* primary_button(const QString& text, const QString& name)
-{
-    QPushButton* button = make_button(text, name);
     button->setProperty("primary", true);
     return button;
 }
 
-IconButton::IconButton(Icon icon, const QString& hint, const QString& name)
+IconButton::IconButton(Icon icon, const QString& hint)
     : icon(icon)
 {
-    setObjectName(name);
     setProperty("iconOnly", true);
     setFixedSize(34, 34);
     setToolTip(hint);
@@ -105,6 +97,8 @@ void IconButton::paintEvent(QPaintEvent* event)
 
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    // Переносим начало координат в центр кнопки, чтобы поворачивать детали
+    // значка вокруг общей точки.
     p.translate(width() / 2., height() / 2.);
 
     QColor color = isChecked() || isDown() ? Qt::white : palette().buttonText().color();

@@ -3,6 +3,7 @@
 *.layout
 bin/
 obj/
+out/
 
 .vs/
 *.user

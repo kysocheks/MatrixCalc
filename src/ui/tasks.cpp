@@ -55,7 +55,7 @@ bool confirm_large_result(long long bytes)
 
 namespace
 {
-// Пока идёт расчёт, закрывать окно по Esc нельзя.
+// Окно ожидания закрывается после завершения расчёта.
 class BusyDialog : public QDialog
 {
 public:
@@ -94,6 +94,8 @@ int run_task(QWidget* parent, const QString& title, std::function<int()> task)
     bar->setRange(0, 0);
     layout->addWidget(bar);
 
+    // Расчёт идёт в рабочем потоке. Пока открыто окно ожидания, Qt продолжает
+    // обрабатывать события, в том числе запрос на запись большого результата.
     QFutureWatcher<int> watcher;
     QObject::connect(&watcher, &QFutureWatcher<int>::finished, &dialog, &QDialog::accept);
     watcher.setFuture(QtConcurrent::run(execute_task, task));
@@ -115,6 +117,8 @@ MatrixPtr run_matrix_job(QWidget* parent, const QString& title, MatrixJob job)
         deleteMatrix(result);
         return {};
     }
+    // Панель и окно просмотра могут показывать одну матрицу. Последний
+    // владелец освобождает её вместе с блоками узлов и временным файлом.
     return MatrixPtr(result, [](Matrix* value) { deleteMatrix(value); });
 }
 

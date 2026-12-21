@@ -38,11 +38,10 @@ MainWindow::MainWindow()
     workspace->addStretch(2);
     workspace->addSpacing(12);
 
-    equals = primary_button("=", "calculate");
+    equals = primary_button("=");
     equals->setAccessibleName("Вычислить");
     equals->setFixedSize(126, 54);
-    equals->setShortcut(QKeySequence("Ctrl+Return"));
-    equals->setToolTip("Вычислить (Ctrl+Enter)");
+    equals->setToolTip("Вычислить");
     connect(equals, &QPushButton::clicked, this, &MainWindow::calculate);
     workspace->addWidget(equals, 0, Qt::AlignRight);
 
@@ -54,8 +53,8 @@ QHBoxLayout* MainWindow::create_header()
     QHBoxLayout* top = new QHBoxLayout;
     top->addStretch();
 
-    IconButton* preferences = new IconButton(Icon::Settings, "Настройки", "settings");
-    IconButton* info = new IconButton(Icon::Help, "Справка", "help");
+    IconButton* preferences = new IconButton(Icon::Settings, "Настройки");
+    IconButton* info = new IconButton(Icon::Help, "Справка");
     preferences->setFlat(true);
     info->setFlat(true);
     top->addWidget(preferences);
@@ -73,10 +72,8 @@ QHBoxLayout* MainWindow::create_panels()
 
     left = new MatrixPanel;
     right = new MatrixPanel;
-    left->setObjectName("panelA");
-    right->setObjectName("panelB");
 
-    swap = new IconButton(Icon::Swap, "Поменять матрицы местами", "swap");
+    swap = new IconButton(Icon::Swap, "Поменять матрицы местами");
     swap->setFlat(true);
 
     panels->addStretch(0);
@@ -109,7 +106,7 @@ QWidget* MainWindow::create_menu()
 
     for (int i = 0; i < 4; i++)
     {
-        QPushButton* button = make_button("", QString("operation%1").arg(i));
+        QPushButton* button = new QPushButton;
         button->setAccessibleName(names[i]);
         button->setProperty("nav", true);
         button->setCheckable(true);
@@ -122,7 +119,7 @@ QWidget* MainWindow::create_menu()
         content->setSpacing(0);
 
         content->addWidget(make_label(symbols[i], "symbol"));
-        content->addWidget(make_label(names[i], "caption"));
+        content->addWidget(new QLabel(names[i]));
 
         nav->addWidget(button);
         buttons[i] = button;
@@ -134,6 +131,8 @@ QWidget* MainWindow::create_menu()
     return sidebar;
 }
 
+// Меняем местами сами панели. Так матрицы не копируются, а у каждой
+// сохраняются выбранный масштаб и текущая страница.
 void MainWindow::swap_panels()
 {
     panels->removeWidget(left);
@@ -184,6 +183,7 @@ void MainWindow::calculate()
     MatrixPtr a = left->matrix();
     MatrixPtr b = right->matrix();
 
+    // Задача получает ссылки на обе матрицы и выбранную операцию в момент нажатия «=».
     MatrixPtr result = run_matrix_job(this, "Вычисление…", [a, b, op = operation](Matrix*& out) -> int
     {
         switch (op)
@@ -196,6 +196,8 @@ void MainWindow::calculate()
         return INVALID_ARGUMENT;
     });
 
+    // Заменяем исходные данные только по кнопке «Продолжить с этой матрицей».
+    // Если просто закрыть окно результата, обе панели останутся прежними.
     if (result && show_matrix(this, result, precision, true))
     {
         left->set_matrix(result);
@@ -220,7 +222,7 @@ void MainWindow::settings()
     digits->setValue(precision);
     layout->addWidget(digits);
 
-    QPushButton* apply = primary_button("Применить", "apply");
+    QPushButton* apply = primary_button("Применить");
     layout->addWidget(apply, 0, Qt::AlignRight);
     connect(apply, &QPushButton::clicked, &dialog, &QDialog::accept);
 

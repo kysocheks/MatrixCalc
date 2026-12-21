@@ -5,8 +5,8 @@
 #include "matrix_operations/matrix_operations.h"
 
 #include <QDialog>
+#include <QEvent>
 #include <QHeaderView>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QScrollBar>
 #include <QTableView>
@@ -28,7 +28,6 @@ MatrixView::MatrixView(QWidget* parent) : QWidget(parent)
 {
     model = new MatrixModel(this);
     table = new Grid;
-    table->setObjectName("matrixTable");
     table->setModel(model);
     table->setWordWrap(false);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -68,8 +67,8 @@ MatrixView::MatrixView(QWidget* parent) : QWidget(parent)
 QHBoxLayout* MatrixView::create_paging()
 {
     QHBoxLayout* paging = new QHBoxLayout;
-    previous = make_button("‹", "previousPage");
-    next = make_button("›", "nextPage");
+    previous = new QPushButton("‹");
+    next = new QPushButton("›");
     page = new QLabel;
 
     paging->addWidget(previous);
@@ -87,10 +86,10 @@ QHBoxLayout* MatrixView::create_tools()
     tools = new QHBoxLayout;
     tools->setSpacing(5);
 
-    IconButton* plus = new IconButton(Icon::Plus, "Увеличить", "zoomIn");
-    IconButton* minus = new IconButton(Icon::Minus, "Уменьшить", "zoomOut");
-    compact = new IconButton(Icon::Compact, "Скрыть пустые строки и столбцы", "compact");
-    list = new IconButton(Icon::List, "Показать узлы в памяти по столбцам", "list");
+    IconButton* plus = new IconButton(Icon::Plus, "Увеличить");
+    IconButton* minus = new IconButton(Icon::Minus, "Уменьшить");
+    compact = new IconButton(Icon::Compact, "Скрыть пустые строки и столбцы");
+    list = new IconButton(Icon::List, "Показать узлы в памяти по столбцам");
     compact->setCheckable(true);
     list->setCheckable(true);
 
@@ -144,12 +143,7 @@ bool MatrixView::eventFilter(QObject* watched, QEvent* event)
     {
         if (event->type() == QEvent::ToolTip)
             return true;
-        if (event->type() == QEvent::KeyPress)
-        {
-            fullValue->hide();
-            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
-                return true;
-        }
+
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusOut ||
             event->type() == QEvent::Hide || event->type() == QEvent::Resize)
             fullValue->hide();
@@ -198,6 +192,8 @@ void MatrixView::update_paging()
     adjust_table();
 }
 
+// Округление влияет только на отображение. Вычисления и экспорт используют
+// исходные значения узлов.
 void MatrixView::set_precision(int digits)
 {
     model->precision = digits;
@@ -269,9 +265,11 @@ bool show_matrix(QWidget* parent, MatrixPtr matrix, int precision, bool result)
         .arg(matrix->rows).arg(matrix->cols).arg(matrix->nonZeroCount)));
     actions->addStretch();
 
+    // Плотный результат можно просмотреть и сохранить. Для следующей
+    // операции он должен удовлетворять тому же ограничению, что и при вводе.
     if (result)
     {
-        QPushButton* use = primary_button("Продолжить с этой матрицей", "useResult");
+        QPushButton* use = primary_button("Продолжить с этой матрицей");
         use->setEnabled(canContinue(matrix.get()));
         if (!use->isEnabled())
             use->setToolTip(error_text(TOO_DENSE));
@@ -279,7 +277,7 @@ bool show_matrix(QWidget* parent, MatrixPtr matrix, int precision, bool result)
         QObject::connect(use, &QPushButton::clicked, &dialog, &QDialog::accept);
     }
 
-    QPushButton* save = make_button("Экспорт", "export");
+    QPushButton* save = new QPushButton("Экспорт");
     QPushButton* close = new QPushButton("Закрыть");
     actions->addWidget(save);
     actions->addWidget(close);

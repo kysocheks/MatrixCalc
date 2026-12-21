@@ -1,25 +1,28 @@
 #pragma once
 
+// Интерфейс выбирает русское сообщение по коду ошибки.
 enum MatrixError
 {
     OK = 0,
 
-    INVALID_SIZE = -1,
-    INVALID_ARGUMENT = -1,
-    DUPLICATE_ELEMENT = -2,
-    SIZE_MISMATCH = -3,
-    NOT_SQUARE = -4,
-    DEGENERATE_MATRIX = -5,
-    DEGENERATE_MATIRX = DEGENERATE_MATRIX,
-    INVALID_FILETYPE = -6,
-    IMPORT_ERROR = -7,
-    EXPORT_ERROR = -8,
-    MEMORY_ERROR = -9,
-    NUMERIC_ERROR = -10,
-    INVALID_MATRIX = -11,
-    RESOURCES_ERROR = -12,
-    TOO_DENSE = -13,
-    TIME_LIMIT = -14,
-    RESULT_TOO_LARGE = -15,
-    OPERATION_CANCELLED = -16
+    INVALID_SIZE = -1,                 // размер, координаты или число элементов вне границ
+    INVALID_ARGUMENT = INVALID_SIZE,    // общий код ошибки входных данных
+    DUPLICATE_ELEMENT = -2,            // ячейка уже заполнена
+    SIZE_MISMATCH = -3,                // размеры несовместимы для выбранной операции
+    NOT_SQUARE = -4,                   // для обращения нужна квадратная матрица
+    DEGENERATE_MATRIX = -5,            // обратной матрицы нет
+    DEGENERATE_MATIRX = DEGENERATE_MATRIX, // старое написание для совместимости
+
+    INVALID_FILETYPE = -6,             // нарушен формат или порядок координат
+    IMPORT_ERROR = -7,                 // ошибка открытия или чтения
+    EXPORT_ERROR = -8,                 // ошибка создания или записи
+
+    MEMORY_ERROR = -9,                 // не удалось выделить память
+    NUMERIC_ERROR = -10,               // переполнение или потеря точности
+    INVALID_MATRIX = -11,              // нет исходной матрицы
+    RESOURCES_ERROR = -12,             // превышен лимит ресурсов
+    TOO_DENSE = -13,                   // для вычислений заполнено более 10% ячеек
+    TIME_LIMIT = -14,                  // закончилось время вычисления
+    RESULT_TOO_LARGE = -15,            // для большой записи требуется подтверждение
+    OPERATION_CANCELLED = -16          // пользователь отказался от записи
 };

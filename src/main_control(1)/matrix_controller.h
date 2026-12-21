@@ -4,10 +4,12 @@
 
 #include <string>
 
+// Вызывающий передаёт пустой result и получает готовую матрицу только при успехе.
+// После использования её нужно освободить через deleteMatrix.
 class MatrixController
 {
 public:
-    // В функциях создания result должен быть nullptr, при ошибке не меняется.
+    // Координаты могут идти в любом порядке. Повторять одну ячейку нельзя.
     int buildMatrix(
         int rows,
         int cols,
@@ -17,6 +19,7 @@ public:
         Matrix*& result
     );
 
+    // Создаёт ровно count ненулевых элементов в разных ячейках.
     int generateMatrix(
         int rows,
         int cols,
@@ -24,6 +27,7 @@ public:
         Matrix*& result
     );
 
+    // Разрешает открыть и плотный результат для просмотра или экспорта.
     int loadMatrixFromFile(
         const std::string& filename,
         Matrix*& result

@@ -15,6 +15,8 @@ MatrixPanel::MatrixPanel(QWidget* parent) : QWidget(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(14);
 
+    // У панели четыре состояния. Переключаем страницы, чтобы при возврате
+    // из формы не создавать заново поля ввода и таблицу.
     stack = new QStackedWidget;
     stack->setObjectName("card");
     stack->setContentsMargins(9, 9, 9, 9);
@@ -30,8 +32,8 @@ MatrixPanel::MatrixPanel(QWidget* parent) : QWidget(parent)
     stack->addWidget(form);
     stack->addWidget(view);
 
-    IconButton* expand = new IconButton(Icon::Expand, "Развернуть матрицу", "expand");
-    IconButton* remove = new IconButton(Icon::Remove, "Удалить матрицу", "remove");
+    IconButton* expand = new IconButton(Icon::Expand, "Развернуть матрицу");
+    IconButton* remove = new IconButton(Icon::Remove, "Удалить матрицу");
     view->tools->insertWidget(3, expand);
     view->tools->insertWidget(4, remove);
 
@@ -52,7 +54,7 @@ MatrixPanel::MatrixPanel(QWidget* parent) : QWidget(parent)
 
 QWidget* MatrixPanel::add_button()
 {
-    QPushButton* add = make_button("", "add");
+    QPushButton* add = new QPushButton;
     add->setFlat(true);
     add->setAccessibleName("Добавить матрицу");
     add->setCursor(Qt::PointingHandCursor);
@@ -60,7 +62,7 @@ QWidget* MatrixPanel::add_button()
 
     QVBoxLayout* center = new QVBoxLayout(add);
     center->addStretch();
-    center->addWidget(make_label("добавить матрицу", "caption"), 0, Qt::AlignCenter);
+    center->addWidget(new QLabel("добавить матрицу"), 0, Qt::AlignCenter);
     center->addWidget(make_label("+", "symbol"), 0, Qt::AlignCenter);
     center->addStretch();
 
@@ -74,9 +76,9 @@ QWidget* MatrixPanel::choices()
     QVBoxLayout* layout = new QVBoxLayout(widget);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    QPushButton* manualButton = make_button("Ввести элементы\nвручную", "manual");
-    QPushButton* load = make_button("Загрузить из файла", "import");
-    QPushButton* random = make_button("Заполнить\nслучайным образом", "random");
+    QPushButton* manualButton = new QPushButton("Ввести элементы\nвручную");
+    QPushButton* load = new QPushButton("Загрузить из файла");
+    QPushButton* random = new QPushButton("Заполнить\nслучайным образом");
 
     for (auto button : {manualButton, load, random})
     {
@@ -134,6 +136,7 @@ void MatrixPanel::set_matrix(MatrixPtr matrix)
     stats->setVisible(bool(value));
     clear_input();
 
+    // Когда данные и подпись обновлены, главное окно проверит доступность кнопки «=».
     if (changed)
         changed();
 }
